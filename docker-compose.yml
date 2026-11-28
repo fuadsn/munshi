@@ -1,0 +1,21 @@
+# Start everything with:  docker compose up
+# Then open:              http://localhost:3000
+#
+# No .env file and no API keys are needed. Every setting below has a default;
+# copy .env.example to .env only if you want to change one.
+
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      SHOP_NAME: ${SHOP_NAME:-My Shop}
+      DEFAULT_LANG: ${DEFAULT_LANG:-hi}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+    volumes:
+      - khata-data:/data
+    restart: unless-stopped
+
+volumes:
+  khata-data:
