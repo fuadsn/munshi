@@ -17,6 +17,8 @@ screen.
 
 Built for **Build for Bharat, Round 2**. Theme: **Livelihoods and small business**.
 
+**Live demo: https://munshi-ecru.vercel.app** (open it in Chrome or Edge and tap the mic).
+
 ## Run it
 
 ```bash
@@ -96,7 +98,8 @@ test/                parser, engine and API tests
 
 ## Hosting the live demo (Vercel)
 
-The repo deploys to Vercel as it is: `public/` is served as static files and
+The live demo at https://munshi-ecru.vercel.app is this repo on Vercel. The
+repo deploys as it is: `public/` is served as static files and
 the four files in `api/` become serverless functions. No environment variables
 or keys are needed.
 
