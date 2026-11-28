@@ -1,0 +1,208 @@
+'use strict';
+
+/**
+ * The ledger itself: customers, entries and balances, kept in one JSON file.
+ *
+ * Amounts are stored in paise (integers) so repeated additions never drift.
+ * Every write goes to a temp file first and is then renamed over the real
+ * one, so a crash mid-write cannot corrupt the book.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { nameKey, latinName, levenshtein } = require('./translit');
+const { normalizeText } = require('./normalize');
+
+const MAX_AMOUNT_RUPEES = 1000000;
+const toPaise = (rupees) => Math.round(rupees * 100);
+const toRupees = (paise) => paise / 100;
+
+const DEMO_ENTRIES = [
+  ['Ramesh', 'credit', 300, 'Ramesh ko 300 rupaye udhaar', 52],
+  ['Sunita', 'credit', 120, 'Sunita ko 120 rupaye udhaar', 47],
+  ['Ramesh', 'credit', 250, 'Ramesh ko 250 rupaye udhaar', 26],
+  ['Biju', 'credit', 200, 'Biju took 200 rupees on credit', 20],
+  ['Ramesh', 'payment', 100, 'Ramesh ne 100 rupaye diye', 5],
+  ['Biju', 'payment', 200, 'Biju paid 200 rupees', 2],
+];
+
+class Ledger {
+  constructor({ file = null, seedDemo = false } = {}) {
+    this.file = file;
+    this.customers = new Map();
+    this.entries = [];
+    this.nextId = 1;
+    this.demo = false;
+
+    const loaded = this.load();
+    if (!loaded && seedDemo) this.seedDemoData();
+  }
+
+  load() {
+    if (!this.file || !fs.existsSync(this.file)) return false;
+    try {
+      const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      for (const c of data.customers || []) this.customers.set(c.key, c);
+      this.entries = Array.isArray(data.entries) ? data.entries : [];
+      this.nextId = this.entries.reduce((max, e) => Math.max(max, e.id), 0) + 1;
+      this.demo = Boolean(data.demo);
+      return true;
+    } catch (err) {
+      // Keep the unreadable file for inspection and start a clean book.
+      const backup = `${this.file}.corrupt-${Date.now()}`;
+      try { fs.renameSync(this.file, backup); } catch (_) { /* ignore */ }
+      console.error(`[store] could not read ${this.file}; moved it to ${backup}: ${err.message}`);
+      return false;
+    }
+  }
+
+  save() {
+    if (!this.file) return;
+    const data = {
+      version: 1,
+      demo: this.demo,
+      customers: [...this.customers.values()],
+      entries: this.entries,
+    };
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.renameSync(tmp, this.file);
+  }
+
+  seedDemoData() {
+    const now = Date.now();
+    for (const [name, type, amount, heard, hoursAgo] of DEMO_ENTRIES) {
+      this.addEntry({ name, type, amount, heard, lang: 'en', at: new Date(now - hoursAgo * 3600 * 1000).toISOString() }, false);
+    }
+    this.demo = true;
+    this.save();
+  }
+
+  reset() {
+    this.customers.clear();
+    this.entries = [];
+    this.nextId = 1;
+    this.demo = false;
+    this.save();
+  }
+
+  static keyFor(name) {
+    return nameKey(name) || normalizeText(name);
+  }
+
+  findCustomer(name) {
+    if (!name) return null;
+    return this.customers.get(Ledger.keyFor(name)) || null;
+  }
+
+  /** Closest existing customer name, for "did you mean ...?" */
+  suggest(name) {
+    const target = latinName(name);
+    if (!target) return null;
+    let best = null;
+    for (const c of this.customers.values()) {
+      const d = levenshtein(target, latinName(c.name));
+      if (d <= 2 && d < target.length / 2 && (!best || d < best.d)) best = { d, name: c.name };
+    }
+    return best ? best.name : null;
+  }
+
+  balancePaise(key) {
+    let sum = 0;
+    for (const e of this.entries) {
+      if (e.key !== key) continue;
+      sum += e.type === 'credit' ? e.paise : -e.paise;
+    }
+    return sum;
+  }
+
+  balanceOf(name) {
+    const c = this.findCustomer(name);
+    return c ? toRupees(this.balancePaise(c.key)) : null;
+  }
+
+  static validAmount(amount) {
+    return typeof amount === 'number' && Number.isFinite(amount) && amount > 0 && amount <= MAX_AMOUNT_RUPEES;
+  }
+
+  addEntry({ name, type, amount, heard = '', lang = 'hi', at = null }, persist = true) {
+    if (type !== 'credit' && type !== 'payment') throw new Error(`unknown entry type: ${type}`);
+    if (!Ledger.validAmount(amount)) throw new Error(`invalid amount: ${amount}`);
+    const key = Ledger.keyFor(name);
+    if (!key) throw new Error('a customer name is required');
+
+    let customer = this.customers.get(key);
+    const isNew = !customer;
+    const timestamp = at || new Date().toISOString();
+    if (isNew) {
+      customer = { key, name, createdAt: timestamp };
+      this.customers.set(key, customer);
+    }
+    const entry = { id: this.nextId++, key, type, paise: toPaise(amount), heard: String(heard).slice(0, 200), lang, at: timestamp };
+    this.entries.push(entry);
+    if (persist) this.save();
+    return { entry: this.publicEntry(entry), customer, isNew, balance: toRupees(this.balancePaise(key)) };
+  }
+
+  undoLast() {
+    const entry = this.entries.pop();
+    if (!entry) return null;
+    const customer = this.customers.get(entry.key);
+    const stillHasEntries = this.entries.some((e) => e.key === entry.key);
+    if (!stillHasEntries) this.customers.delete(entry.key);
+    this.save();
+    return {
+      entry: { ...this.publicEntry(entry), name: customer ? customer.name : '' },
+      customer,
+      balance: stillHasEntries ? toRupees(this.balancePaise(entry.key)) : 0,
+    };
+  }
+
+  publicEntry(e) {
+    const c = this.customers.get(e.key);
+    return { id: e.id, name: c ? c.name : '', type: e.type, amount: toRupees(e.paise), heard: e.heard, lang: e.lang, at: e.at };
+  }
+
+  summary() {
+    let totalPaise = 0;
+    let withDues = 0;
+    let top = null;
+    for (const c of this.customers.values()) {
+      const b = this.balancePaise(c.key);
+      if (b > 0) {
+        totalPaise += b;
+        withDues += 1;
+        if (!top || b > top.paise) top = { name: c.name, paise: b };
+      }
+    }
+    return {
+      totalOutstanding: toRupees(totalPaise),
+      customersWithDues: withDues,
+      customerCount: this.customers.size,
+      entryCount: this.entries.length,
+      top: top ? { name: top.name, balance: toRupees(top.paise) } : null,
+    };
+  }
+
+  snapshot() {
+    const customers = [...this.customers.values()].map((c) => {
+      const entries = this.entries.filter((e) => e.key === c.key);
+      return {
+        name: c.name,
+        balance: toRupees(this.balancePaise(c.key)),
+        lastAt: entries.length ? entries[entries.length - 1].at : c.createdAt,
+        entries: entries.slice(-20).reverse().map((e) => this.publicEntry(e)),
+      };
+    });
+    customers.sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
+    return {
+      demo: this.demo,
+      summary: this.summary(),
+      customers,
+      recent: this.entries.slice(-12).reverse().map((e) => this.publicEntry(e)),
+    };
+  }
+}
+
+module.exports = { Ledger, MAX_AMOUNT_RUPEES };
