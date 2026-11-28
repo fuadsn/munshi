@@ -135,6 +135,9 @@ The tests cover the parser in all three languages, the conversation engine
 
 - Voice input needs a browser with the Web Speech API: Chrome or Edge on
   desktop and Android. Firefox has none, so the app falls back to typing there.
+- Brave has the API but no speech service behind it, so recognition fails there
+  even with a working connection. Munshi detects Brave, says so, and offers
+  typing instead.
 - Chrome sends audio to its own speech service, so voice input needs internet.
 - Browsers only allow the microphone on `localhost` or over HTTPS.
 - Spoken replies need a voice for that language on the device. Hindi and
