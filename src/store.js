@@ -38,14 +38,48 @@ class Ledger {
     if (!loaded && seedDemo) this.seedDemoData();
   }
 
+  /**
+   * Build a ledger from plain data, for hosts with no disk (the Vercel demo),
+   * where each visitor's browser holds their own ledger and sends it along.
+   * Anything that is not a valid saved ledger gives a fresh one.
+   */
+  static fromData(data, { seedDemo = false } = {}) {
+    const ledger = new Ledger();
+    if (ledger.restore(data)) return ledger;
+    if (seedDemo) ledger.seedDemoData();
+    return ledger;
+  }
+
+  toData() {
+    return { version: 1, demo: this.demo, customers: [...this.customers.values()], entries: this.entries };
+  }
+
+  /** Load saved data, keeping only well-formed customers and entries. */
+  restore(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.customers) || !Array.isArray(data.entries)) return false;
+    const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+    this.customers.clear();
+    for (const c of data.customers) {
+      if (!c || typeof c.key !== 'string' || !c.key || typeof c.name !== 'string' || !c.name) continue;
+      this.customers.set(c.key, { key: c.key.slice(0, 120), name: c.name.slice(0, 60), createdAt: text(c.createdAt, 40) });
+    }
+    this.entries = [];
+    for (const e of data.entries) {
+      const ok = e && Number.isInteger(e.id) && e.id > 0 && this.customers.has(e.key) &&
+        (e.type === 'credit' || e.type === 'payment') &&
+        Number.isInteger(e.paise) && e.paise > 0 && e.paise <= toPaise(MAX_AMOUNT_RUPEES);
+      if (!ok) continue;
+      this.entries.push({ id: e.id, key: e.key, type: e.type, paise: e.paise, heard: text(e.heard, 200), lang: text(e.lang, 5), at: text(e.at, 40) });
+    }
+    this.nextId = this.entries.reduce((max, e) => Math.max(max, e.id), 0) + 1;
+    this.demo = Boolean(data.demo);
+    return true;
+  }
+
   load() {
     if (!this.file || !fs.existsSync(this.file)) return false;
     try {
-      const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      for (const c of data.customers || []) this.customers.set(c.key, c);
-      this.entries = Array.isArray(data.entries) ? data.entries : [];
-      this.nextId = this.entries.reduce((max, e) => Math.max(max, e.id), 0) + 1;
-      this.demo = Boolean(data.demo);
+      if (!this.restore(JSON.parse(fs.readFileSync(this.file, 'utf8')))) throw new Error('not a ledger file');
       return true;
     } catch (err) {
       // Keep the unreadable file for inspection and start a clean book.
@@ -58,15 +92,9 @@ class Ledger {
 
   save() {
     if (!this.file) return;
-    const data = {
-      version: 1,
-      demo: this.demo,
-      customers: [...this.customers.values()],
-      entries: this.entries,
-    };
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.writeFileSync(tmp, JSON.stringify(this.toData(), null, 2));
     fs.renameSync(tmp, this.file);
   }
 
