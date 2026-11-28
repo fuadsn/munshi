@@ -17,7 +17,12 @@
     focus: null,         // customer to highlight after an action
     recognition: null,
     lastSource: null,    // 'voice' | 'typed' | 'chip'
+    storage: 'server',   // 'browser' on hosts with no disk: the ledger lives here
+    store: null,         // the ledger data this browser holds in that mode
   };
+
+  const STORE_KEY = 'munshi.ledger';
+  try { state.store = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (_) { state.store = null; }
 
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -26,7 +31,7 @@
     notice: $('notice'), chips: $('chips'), typing: $('typing'), typeForm: $('typeForm'),
     typeInput: $('typeInput'), speakToggle: $('speakToggle'), total: $('totalAmount'), totalSub: $('totalSub'),
     undo: $('undoButton'), demoNote: $('demoNote'), customers: $('customers'), recent: $('recent'),
-    reset: $('resetButton'),
+    reset: $('resetButton'), storageNote: $('storageNote'),
   };
 
   const t = (key, ...args) => {
@@ -72,6 +77,7 @@
   function renderStaticText() {
     document.documentElement.lang = state.lang;
     document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.dataset.i18n); });
+    el.storageNote.hidden = state.storage !== 'browser';
     el.typeInput.placeholder = t('typePlaceholder');
     el.langSwitch.querySelectorAll('button').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.lang === state.lang));
@@ -165,18 +171,25 @@
   // ---------- talking to the server ----------
 
   async function api(path, body) {
-    const res = await fetch(path, body === undefined ? undefined : {
+    const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      // `state` is ignored by a server that stores the ledger itself.
+      body: JSON.stringify({ ...body, state: state.store }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.json();
+    const data = await res.json();
+    state.storage = data.storage === 'browser' ? 'browser' : 'server';
+    if (state.storage === 'browser') {
+      state.store = data.state;
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(data.state)); } catch (_) { /* private mode: kept in memory */ }
+    }
+    return data;
   }
 
   async function loadLedger() {
     try {
-      const data = await api('/api/ledger');
+      const data = await api('/api/ledger', {});
       state.ledger = data;
       el.shopName.textContent = data.shopName;
       return data;
