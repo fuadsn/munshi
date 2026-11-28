@@ -6,6 +6,9 @@
   const LANGS = Object.keys(I18N);
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const synth = window.speechSynthesis || null;
+  // Brave ships the speech recognition API but no speech service behind it,
+  // so every attempt ends in a "network" error even when the internet is fine.
+  const isBrave = Boolean(navigator.brave);
 
   const state = {
     lang: 'hi',
@@ -168,6 +171,13 @@
     el.notice.textContent = text || '';
   }
 
+  // Shown up front when this browser cannot do voice input at all.
+  function showVoiceSupportNotice() {
+    const key = !SpeechRecognition ? 'micUnsupported' : isBrave ? 'micBrave' : null;
+    showNotice(key ? t(key) : '');
+    if (key) el.typing.open = true;
+  }
+
   // ---------- talking to the server ----------
 
   async function api(path, body) {
@@ -318,7 +328,8 @@
       }
     };
     recognition.onerror = (event) => {
-      const key = MIC_ERRORS[event.error];
+      let key = MIC_ERRORS[event.error];
+      if (key === 'micNetwork' && isBrave) key = 'micBrave';
       failed = true;
       if (key) showNotice(t(key));
       if (key && key !== 'micNoSpeech') el.typing.open = true;
@@ -350,9 +361,9 @@
     stopListening();
     if (synth) synth.cancel();
     try { localStorage.setItem('munshi.lang', lang); } catch (_) { /* private mode */ }
-    showNotice('');
     renderStaticText();
     renderLedger();
+    showVoiceSupportNotice();
   }
 
   el.mic.addEventListener('click', startListening);
@@ -416,9 +427,6 @@
     state.lang = LANGS.includes(saved) ? saved : (data && LANGS.includes(data.defaultLang) ? data.defaultLang : 'hi');
     renderStaticText();
     renderLedger();
-    if (!SpeechRecognition) {
-      showNotice(t('micUnsupported'));
-      el.typing.open = true;
-    }
+    showVoiceSupportNotice();
   })();
 })();
