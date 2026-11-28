@@ -1,11 +1,13 @@
-# Bol Khata (बोल खाता)
+# Munshi (मुंशी)
 
-**A credit ledger for small shops that you run by speaking.**
+**You say it, Munshi writes it. A credit ledger for small shops, run by voice.**
 
-Kirana stores, tea stalls and street vendors sell on credit every day and keep
-track of it in a paper notebook, or in an app that needs typing while the shop
-is busy and their hands are full. Bol Khata replaces the typing with one
-sentence, said the way a shopkeeper already says it:
+A munshi is the clerk who sits beside the shopkeeper and writes the accounts as
+they are called out. Most small shops cannot afford one. Kirana stores, tea
+stalls and street vendors sell on credit every day and keep track of it in a
+paper notebook, or in an app that needs typing while the shop is busy and their
+hands are full. Munshi replaces the typing with one sentence, said the way a
+shopkeeper already says it:
 
 > "रमेश को 200 रुपये उधार" → *"Ramesh के खाते में 200 रुपये उधार लिख दिया। अब कुल बाकी 650 रुपये।"*
 

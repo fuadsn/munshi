@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Bol Khata server. Plain Node.js, no dependencies, so `docker compose up`
+ * Munshi server. Plain Node.js, no dependencies, so `docker compose up`
  * has nothing to download except the base image.
  *
  *   GET  /                 the app
@@ -148,7 +148,7 @@ function start() {
   const ledger = new Ledger({ file: path.join(DATA_DIR, 'ledger.json'), seedDemo: SEED_DEMO_DATA });
   const server = http.createServer(createApp(ledger));
   server.listen(PORT, HOST, () => {
-    console.log(`Bol Khata is running at http://localhost:${PORT}`);
+    console.log(`Munshi is running at http://localhost:${PORT}`);
     console.log(`Shop: ${SHOP_NAME} | default language: ${DEFAULT_LANG} | data: ${DATA_DIR}`);
   });
   const shutdown = () => server.close(() => process.exit(0));

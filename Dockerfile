@@ -1,4 +1,4 @@
-# Bol Khata has no npm dependencies, so the image is just Node plus the source.
+# Munshi has no npm dependencies, so the image is just Node plus the source.
 FROM node:22-alpine
 
 ENV NODE_ENV=production \
