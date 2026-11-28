@@ -10,6 +10,12 @@
  *   POST /api/undo         remove the last entry
  *   POST /api/reset        { confirm: true } -> empty the book
  *   GET  /healthz          liveness probe
+ *
+ * Two storage modes share every line of the voice logic:
+ *   - server (Docker): one ledger in a JSON file on a volume.
+ *   - browser (serverless hosts such as Vercel, which have no disk): each
+ *     visitor's browser keeps their own ledger and sends it as `state` with
+ *     every request; the reply carries the updated `state` back.
  */
 
 const http = require('node:http');
@@ -26,7 +32,7 @@ const SHOP_NAME = (process.env.SHOP_NAME || 'My Shop').slice(0, 60);
 const DEFAULT_LANG = LANGS.includes(process.env.DEFAULT_LANG) ? process.env.DEFAULT_LANG : 'hi';
 const SEED_DEMO_DATA = process.env.SEED_DEMO_DATA !== 'false';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const MAX_BODY_BYTES = 16 * 1024;
+const MAX_BODY_BYTES = 1024 * 1024;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -39,7 +45,20 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 };
 
-function createApp(ledger) {
+/**
+ * @param {Ledger|{ledger?: Ledger, stateless?: boolean, seedDemo?: boolean}} options
+ */
+function createApp(options) {
+  const opts = options instanceof Ledger ? { ledger: options } : (options || {});
+  const stateless = Boolean(opts.stateless);
+  const seedDemo = opts.seedDemo !== undefined ? Boolean(opts.seedDemo) : SEED_DEMO_DATA;
+
+  // The ledger a request works on: the shared one, or the visitor's own.
+  const ledgerFor = (body) => (stateless ? Ledger.fromData(body && body.state, { seedDemo }) : opts.ledger);
+  const withStorage = (ledger, payload) => (stateless
+    ? { ...payload, storage: 'browser', state: ledger.toData() }
+    : { ...payload, storage: 'server' });
+
   const sendJson = (res, status, body) => {
     const payload = JSON.stringify(body);
     res.writeHead(status, {
@@ -52,6 +71,18 @@ function createApp(ledger) {
   };
 
   const readJson = (req) => new Promise((resolve, reject) => {
+    const badJson = () => Object.assign(new Error('Body must be valid JSON'), { status: 400 });
+    // Serverless hosts hand over a body they have already read and parsed.
+    let given;
+    try { given = req.body; } catch (_) { return reject(badJson()); }
+    if (given !== undefined && given !== null) {
+      if (Buffer.isBuffer(given)) given = given.toString('utf8');
+      if (typeof given === 'string') {
+        try { given = given ? JSON.parse(given) : {}; } catch (_) { return reject(badJson()); }
+      }
+      return resolve(given && typeof given === 'object' ? given : {});
+    }
+
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
@@ -69,7 +100,7 @@ function createApp(ledger) {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         resolve(body && typeof body === 'object' ? body : {});
       } catch (_) {
-        reject(Object.assign(new Error('Body must be valid JSON'), { status: 400 }));
+        reject(badJson());
       }
     });
     req.on('error', reject);
@@ -93,7 +124,9 @@ function createApp(ledger) {
     });
   };
 
-  const ledgerPayload = () => ({ ok: true, shopName: SHOP_NAME, defaultLang: DEFAULT_LANG, ...ledger.snapshot() });
+  const ledgerPayload = (ledger) => withStorage(ledger, {
+    ok: true, shopName: SHOP_NAME, defaultLang: DEFAULT_LANG, ...ledger.snapshot(),
+  });
 
   return async function app(req, res) {
     let pathname;
@@ -106,31 +139,40 @@ function createApp(ledger) {
     try {
       if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
 
-      if (pathname === '/api/ledger' && req.method === 'GET') return sendJson(res, 200, ledgerPayload());
+      if (pathname === '/api/ledger' && req.method === 'GET') return sendJson(res, 200, ledgerPayload(ledgerFor(null)));
+
+      // POST lets the browser send the ledger it is holding (browser storage mode).
+      if (pathname === '/api/ledger' && req.method === 'POST') {
+        const body = await readJson(req);
+        return sendJson(res, 200, ledgerPayload(ledgerFor(body)));
+      }
 
       if (pathname === '/api/utterance' && req.method === 'POST') {
         const body = await readJson(req);
+        const ledger = ledgerFor(body);
         const result = handleUtterance(body, ledger);
-        return sendJson(res, 200, { ...result, ledger: ledger.snapshot() });
+        return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot() }));
       }
 
       if (pathname === '/api/undo' && req.method === 'POST') {
         const body = await readJson(req);
+        const ledger = ledgerFor(body);
         const lang = LANGS.includes(body.lang) ? body.lang : DEFAULT_LANG;
         const undone = ledger.undoLast();
-        return sendJson(res, 200, {
+        return sendJson(res, 200, withStorage(ledger, {
           ok: true,
           action: undone ? 'undone' : 'nothing_to_undo',
           reply: undone ? reply(lang, 'undone', undone.entry) : reply(lang, 'nothingToUndo'),
           ledger: ledger.snapshot(),
-        });
+        }));
       }
 
       if (pathname === '/api/reset' && req.method === 'POST') {
         const body = await readJson(req);
         if (body.confirm !== true) return sendJson(res, 400, { ok: false, error: 'Send { "confirm": true } to empty the ledger.' });
+        const ledger = ledgerFor(body);
         ledger.reset();
-        return sendJson(res, 200, { ok: true, ledger: ledger.snapshot() });
+        return sendJson(res, 200, withStorage(ledger, { ok: true, ledger: ledger.snapshot() }));
       }
 
       if (pathname.startsWith('/api/')) return sendJson(res, 404, { ok: false, error: 'Unknown API route' });

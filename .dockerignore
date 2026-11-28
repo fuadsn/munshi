@@ -9,3 +9,5 @@ README.md
 docker-compose.yml
 Dockerfile
 *.log
+api
+vercel.json

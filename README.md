@@ -87,9 +87,25 @@ src/translit.js      cross-script customer matching
 src/engine.js        conversation: slot filling, alternatives, replies
 src/replies.js       what the app says back
 src/store.js         the ledger
+src/serverless.js    entry point for hosts with no disk (the Vercel demo)
+api/                 Vercel functions, one line each, pointing at src/serverless.js
+vercel.json          Vercel settings
 public/              the app (HTML, CSS, JS, no build step)
 test/                parser, engine and API tests
 ```
+
+## Hosting the live demo (Vercel)
+
+The repo deploys to Vercel as it is: `public/` is served as static files and
+the four files in `api/` become serverless functions. No environment variables
+or keys are needed.
+
+A serverless function has no disk that survives between requests, so on Vercel
+the app switches to **browser storage**: each visitor's browser keeps its own
+ledger and sends it along with every request, and the reply carries the updated
+ledger back. Two people trying the demo therefore never see each other's
+entries. The parser, the conversation engine and the replies are the same code
+that `docker compose up` runs; only where the ledger is kept differs.
 
 ## Settings
 
