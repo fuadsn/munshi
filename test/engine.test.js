@@ -163,3 +163,62 @@ test('HTTP API: main screen, utterance, undo, reset guard, path traversal', asyn
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('browser storage mode: the visitor carries the ledger, the server keeps nothing', async () => {
+  const server = http.createServer(createApp({ stateless: true, seedDemo: true }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (url, body) => (await fetch(base + url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })).json();
+  try {
+    // First visit: no saved state, so sample data is handed out.
+    const first = await post('/api/ledger', { state: null });
+    assert.equal(first.storage, 'browser');
+    assert.equal(first.demo, true);
+    assert.equal(first.summary.totalOutstanding, 570);
+
+    // The state travels with each request and comes back updated.
+    const said = await post('/api/utterance', { text: 'Ramesh ko 200 udhaar', lang: 'hi', state: first.state });
+    assert.equal(said.action, 'credit');
+    assert.equal(said.ledger.summary.totalOutstanding, 770);
+
+    // A second visitor is not affected by the first one.
+    const other = await post('/api/ledger', { state: null });
+    assert.equal(other.summary.totalOutstanding, 570);
+
+    const undone = await post('/api/undo', { lang: 'en', state: said.state });
+    assert.equal(undone.ledger.summary.totalOutstanding, 570);
+
+    // After "start fresh" the book stays empty instead of being re-seeded.
+    const reset = await post('/api/reset', { confirm: true, state: undone.state });
+    assert.equal(reset.ledger.summary.entryCount, 0);
+    assert.equal((await post('/api/ledger', { state: reset.state })).summary.entryCount, 0);
+
+    // Tampered or broken state never crashes the server.
+    const broken = await post('/api/utterance', {
+      text: 'kul kitna baaki hai', lang: 'hi',
+      state: { customers: [{ key: 'x', name: 'X' }, null, 7], entries: [{ id: 1, key: 'x', type: 'credit', paise: -5 }, 'junk'] },
+    });
+    assert.equal(broken.action, 'total');
+    assert.equal(broken.ledger.summary.entryCount, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('a host that pre-parses the request body (Vercel) is handled', async () => {
+  const app = require('../src/serverless');
+  const call = (url, body) => new Promise((resolve) => {
+    const req = { url, method: 'POST', body, on() {} };
+    const res = { writeHead(status) { this.status = status; }, end(payload) { resolve({ status: this.status, json: JSON.parse(payload) }); } };
+    app(req, res);
+  });
+  const first = await call('/api/ledger', {});
+  assert.equal(first.status, 200);
+  assert.equal(first.json.storage, 'browser');
+  const said = await call('/api/utterance', { text: 'Biju took 50 rupees on credit', lang: 'en', state: first.json.state });
+  assert.equal(said.json.action, 'credit');
+  const asString = await call('/api/utterance', JSON.stringify({ text: 'undo', lang: 'en', state: said.json.state }));
+  assert.equal(asString.json.action, 'undone');
+});
