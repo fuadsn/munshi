@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f5c46">
+  <meta name="description" content="Munshi: a voice-first credit ledger for small shops. Speak in Hindi, English or Malayalam.">
+  <title>Munshi · मुंशी</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f5c46'/%3E%3Crect x='25' y='12' width='14' height='26' rx='7' fill='%23fff'/%3E%3Cpath d='M18 31a14 14 0 0 0 28 0M32 45v8M24 53h16' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
+      </span>
+      <div>
+        <h1>Munshi</h1>
+        <p class="shop" id="shopName"></p>
+      </div>
+    </div>
+    <div class="lang-switch" role="group" aria-label="Language" id="langSwitch">
+      <button type="button" data-lang="hi" lang="hi">हिंदी</button>
+      <button type="button" data-lang="en" lang="en">English</button>
+      <button type="button" data-lang="ml" lang="ml">മലയാളം</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card voice" aria-labelledby="voiceTitle">
+      <h2 id="voiceTitle" class="sr-only" data-i18n="voiceTitle"></h2>
+
+      <div class="mic-wrap">
+        <button type="button" class="mic" id="micButton" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7"/></svg>
+          <span class="sr-only" id="micLabel"></span>
+        </button>
+        <p class="mic-status" id="micStatus" aria-live="polite"></p>
+      </div>
+
+      <div class="exchange" id="exchange" hidden>
+        <p class="heard"><span class="label" data-i18n="youSaid"></span><span id="heardText"></span></p>
+        <p class="reply" id="replyText" aria-live="polite"></p>
+      </div>
+      <p class="notice" id="notice" role="status" hidden></p>
+
+      <div class="try">
+        <h3 data-i18n="trySaying"></h3>
+        <div class="chips" id="chips"></div>
+      </div>
+
+      <details class="typing" id="typing">
+        <summary data-i18n="typeInstead"></summary>
+        <form id="typeForm" autocomplete="off">
+          <input type="text" id="typeInput" maxlength="200" enterkeyhint="send">
+          <button type="submit" data-i18n="send"></button>
+        </form>
+      </details>
+
+      <label class="toggle">
+        <input type="checkbox" id="speakToggle" checked>
+        <span data-i18n="speakReplies"></span>
+      </label>
+    </section>
+
+    <section class="card ledger" aria-labelledby="ledgerTitle">
+      <div class="summary">
+        <div>
+          <h2 id="ledgerTitle" data-i18n="totalOutstanding"></h2>
+          <p class="total" id="totalAmount">₹0</p>
+          <p class="total-sub" id="totalSub"></p>
+        </div>
+        <button type="button" class="ghost" id="undoButton" data-i18n="undoLast"></button>
+      </div>
+
+      <p class="demo-note" id="demoNote" hidden></p>
+
+      <h3 data-i18n="customers"></h3>
+      <ul class="customers" id="customers"></ul>
+
+      <h3 data-i18n="recentEntries"></h3>
+      <ul class="entries" id="recent"></ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p data-i18n="footNote"></p>
+    <button type="button" class="link" id="resetButton" data-i18n="startFresh"></button>
+  </footer>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
