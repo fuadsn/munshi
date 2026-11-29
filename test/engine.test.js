@@ -65,17 +65,96 @@ test('an amount alone asks whose account, then what kind', () => {
 test('a payment from an unknown name is not written down', () => {
   const { ledger, say } = conversation();
   say('Ramesh ko 200 udhaar');
-  const result = say('Rakesh ne 100 diye');
+  const result = say('Farhan ne 100 diye');
   assert.equal(result.action, 'not_found');
   assert.equal(ledger.summary().entryCount, 1);
+  assert.equal(ledger.summary().customerCount, 1);
 });
 
-test('a near-miss name gets a "did you mean" suggestion', () => {
-  const { say } = conversation();
+test('stray words stuck to a name do not open a second account', () => {
+  const { ledger, say } = conversation();
+  say('Ramesh ko 300 udhaar');
+  // What speech-to-text really produced for "Ramesh gave..." and friends.
+  assert.equal(say('Ramesh made 200 rupees credit.', 'en').action, 'credit');
+  assert.equal(say('Ramesh maade 50 rupees udhaar', 'en').action, 'credit');
+  assert.equal(say('रमेश गेव ₹100', 'hi').action, 'payment');
+  assert.equal(say('Ramesh made a payment of 50 rupees.', 'en').action, 'payment');
+  assert.equal(ledger.summary().customerCount, 1);
+  assert.equal(ledger.balanceOf('Ramesh'), 400);
+});
+
+test('a short form finds the one longer account it belongs to', () => {
+  const { ledger, say } = conversation();
+  say('Ramesh Das ko 300 udhaar');
+  say('Ramesh ko 100 udhaar');
+  assert.equal(ledger.summary().customerCount, 1);
+  assert.equal(ledger.balanceOf('Ramesh Das'), 400);
+});
+
+test('a near-miss name is confirmed with yes or no, never guessed', () => {
+  // yes -> the existing account
+  let { ledger, say } = conversation();
+  say('Ramesh ko 300 udhaar');
+  const asked = say('Remesh ko 200 udhaar');
+  assert.equal(asked.action, 'ask');
+  assert.equal(asked.pending.ask, 'confirm');
+  assert.match(asked.reply, /Ramesh/);
+  assert.equal(ledger.summary().entryCount, 1, 'nothing is written while asking');
+  assert.equal(say('haan').action, 'credit');
+  assert.equal(ledger.summary().customerCount, 1);
+  assert.equal(ledger.balanceOf('Ramesh'), 500);
+
+  // no -> it really is a different person, so a new account is opened
+  ({ ledger, say } = conversation());
+  say('Kiran ko 300 udhaar');
+  assert.equal(say('Karan took 200 rupees on credit', 'en').action, 'ask');
+  assert.equal(say('no', 'en').action, 'credit');
+  assert.equal(ledger.summary().customerCount, 2);
+  assert.equal(ledger.balanceOf('Karan'), 200);
+  assert.equal(ledger.balanceOf('Kiran'), 300);
+
+  // a payment or a balance question for a near miss asks too
+  ({ ledger, say } = conversation());
   say('Suresh ko 200 udhaar');
-  const result = say('How much does Sumesh owe', 'en');
-  assert.equal(result.action, 'not_found');
-  assert.match(result.reply, /Suresh/);
+  assert.equal(say('How much does Sumesh owe', 'en').action, 'ask');
+  assert.match(say('yes', 'en').reply, /Suresh owes 200/);
+  assert.equal(say('Sumesh paid 50 rupees', 'en').action, 'ask');
+  assert.equal(say('no', 'en').action, 'not_found');
+  assert.equal(ledger.balanceOf('Suresh'), 200);
+
+  // an unclear answer repeats the question instead of guessing
+  assert.equal(say('Sumesh paid 50 rupees', 'en').action, 'ask');
+  const again = say('hmm', 'en');
+  assert.equal(again.action, 'ask');
+  assert.equal(again.pending.ask, 'confirm');
+});
+
+test('"naya khata" opens a separate account even when a similar one exists', () => {
+  const { ledger, say } = conversation();
+  say('Ramesh ko 300 udhaar');
+  assert.equal(say('naya khata Ramesh Kumar ko 200 udhaar').action, 'credit');
+  assert.equal(ledger.summary().customerCount, 2);
+  assert.equal(ledger.balanceOf('Ramesh Kumar'), 200);
+  assert.equal(ledger.balanceOf('Ramesh'), 300);
+});
+
+test('everyday Hindi and Hinglish that used to fall through', () => {
+  const settle = ['रमेश ने फुल पेमेंट कर दिया।', 'रमेश का पूरा हिसाब हो गया।', 'रमेश गेव फुल मनी इन एडवांस।', 'Ramesh ne pura paisa advance de diya.'];
+  for (const text of settle) {
+    const { ledger, say } = conversation();
+    say('Ramesh ko 450 udhaar');
+    assert.equal(say(text).action, 'payment', text);
+    assert.equal(ledger.balanceOf('Ramesh'), 0, text);
+  }
+  const { ledger, say } = conversation();
+  say('Ramesh ko 450 udhaar');
+  say('Sunita ko 120 udhaar');
+  assert.equal(say('सबका मिलाकर कितना उधार है?').action, 'total');
+  assert.equal(say('Ramesh ne mujhko 200 rupees de raha hai.', 'en').action, 'payment');
+  assert.equal(say('रमेश से ₹50 आ गए।').action, 'payment');
+  assert.equal(say('Ramesh ko 500 ka loan diya').action, 'credit');
+  assert.equal(ledger.balanceOf('Ramesh'), 700);
+  assert.equal(ledger.summary().customerCount, 2);
 });
 
 test('undo removes the last entry and an account left empty', () => {
