@@ -139,7 +139,6 @@
     const list = node('ul', 'entries nested');
     customer.entries.forEach((e) => list.append(entryRow(e, false)));
     details.append(summary, list);
-    if (li.classList.contains('is-focus')) details.open = true;
     li.append(details);
     return li;
   }
