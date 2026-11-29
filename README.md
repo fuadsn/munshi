@@ -57,7 +57,9 @@ Things that make it work in a real shop:
 - **Safe with money.** Every entry is read back. A payment from a name that is
   not in the book is refused and a close match is suggested. A sentence about
   something that did not happen ("Ramesh ne paise nahi diye") writes nothing.
-  "Undo" removes the last entry.
+  Money that is still to come ("Ramesh has to give me 100", "रमेश ने 100 रुपये
+  देने हैं") is written as a debt, never as a payment. "Undo" removes the last
+  entry.
 - **No microphone? Still usable.** Example sentences are one tap away and any
   sentence can be typed, so the flow can be checked on any device.
 
