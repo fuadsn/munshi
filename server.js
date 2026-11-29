@@ -176,6 +176,7 @@ function createApp(options) {
             mime: typeof body.mime === 'string' ? body.mime : 'audio/webm',
             lang,
             keyterms: ledger.snapshot().customers.map((c) => c.name),
+            mode: typeof body.sttMode === 'string' ? body.sttMode : undefined,
           });
         } catch (err) {
           if (!(err instanceof speech.SpeechError)) throw err;
