@@ -22,6 +22,8 @@
     lastSource: null,    // 'voice' | 'typed' | 'chip'
     storage: 'server',   // 'browser' on hosts with no disk: the ledger lives here
     store: null,         // the ledger data this browser holds in that mode
+    speech: 'browser',   // 'server' when the server has a speech key: record and upload
+    recorder: null,      // the recording in progress in that mode
   };
 
   const STORE_KEY = 'munshi.ledger';
@@ -34,7 +36,7 @@
     notice: $('notice'), chips: $('chips'), typing: $('typing'), typeForm: $('typeForm'),
     typeInput: $('typeInput'), speakToggle: $('speakToggle'), total: $('totalAmount'), totalSub: $('totalSub'),
     undo: $('undoButton'), demoNote: $('demoNote'), customers: $('customers'), recent: $('recent'),
-    reset: $('resetButton'), storageNote: $('storageNote'),
+    reset: $('resetButton'), storageNote: $('storageNote'), footNote: $('footNote'),
   };
 
   const t = (key, ...args) => {
@@ -80,6 +82,7 @@
   function renderStaticText() {
     document.documentElement.lang = state.lang;
     document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.dataset.i18n); });
+    el.footNote.textContent = t(state.speech === 'server' ? 'footNoteServer' : 'footNoteBrowser');
     el.storageNote.hidden = state.storage !== 'browser';
     el.typeInput.placeholder = t('typePlaceholder');
     el.langSwitch.querySelectorAll('button').forEach((b) => {
@@ -173,7 +176,8 @@
 
   // Shown up front when this browser cannot do voice input at all.
   function showVoiceSupportNotice() {
-    const key = !SpeechRecognition ? 'micUnsupported' : isBrave ? 'micBrave' : null;
+    let key = null;
+    if (state.speech !== 'server') key = !SpeechRecognition ? 'micUnsupported' : isBrave ? 'micBrave' : null;
     showNotice(key ? t(key) : '');
     if (key) el.typing.open = true;
   }
@@ -187,7 +191,11 @@
       // `state` is ignored by a server that stores the ledger itself.
       body: JSON.stringify({ ...body, state: state.store }),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const error = new Error(`HTTP ${res.status}`);
+      try { error.data = await res.json(); } catch (_) { error.data = null; }
+      throw error;
+    }
     const data = await res.json();
     state.storage = data.storage === 'browser' ? 'browser' : 'server';
     if (state.storage === 'browser') {
@@ -201,6 +209,7 @@
     try {
       const data = await api('/api/ledger', {});
       state.ledger = data;
+      state.speech = data.speech && data.speech.server && canRecord() ? 'server' : 'browser';
       el.shopName.textContent = data.shopName;
       return data;
     } catch (_) {
@@ -221,21 +230,25 @@
       const result = await api('/api/utterance', {
         text: clean, alternatives, lang: state.lang, pending: state.pending,
       });
-      state.pending = result.pending;
-      state.focus = result.focus;
-      state.ledger = { ...state.ledger, ...result.ledger };
-      showExchange(result.heard, result.reply, false);
-      renderLedger();
-      // When the app asked a question, open the mic again for the answer,
-      // but only if the person was already talking to it.
-      const followUp = result.pending && source === 'voice' ? () => startListening() : null;
-      speak(result.reply, followUp);
+      applyResult(result, source);
     } catch (_) {
       showNotice(t('serverError'));
     } finally {
       state.busy = false;
       renderMic();
     }
+  }
+
+  function applyResult(result, source) {
+    state.pending = result.pending;
+    state.focus = result.focus;
+    state.ledger = { ...state.ledger, ...result.ledger };
+    showExchange(result.heard, result.reply, false);
+    renderLedger();
+    // When the app asked a question, open the mic again for the answer,
+    // but only if the person was already talking to it.
+    const followUp = result.pending && source === 'voice' ? () => useMic() : null;
+    speak(result.reply, followUp);
   }
 
   // ---------- speech out ----------
@@ -352,6 +365,139 @@
     }
   }
 
+  // ---------- speech in, server side: record the sentence and upload it ----------
+  // Used when the server has a speech key. Works in every browser that can record.
+
+  const SPEECH_LEVEL = 0.012;    // loudness that counts as someone speaking
+  const MIN_RECORDING_MS = 400;  // shorter than this is a slip of the finger
+  const SILENCE_MS = 1200;       // stop this long after they finish
+  const NO_SPEECH_MS = 6000;     // give up if nobody speaks
+  const MAX_RECORDING_MS = 15000;
+
+  function canRecord() {
+    return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  }
+
+  function stopRecording(byHand) {
+    const rec = state.recorder;
+    if (!rec || rec.media.state === 'inactive') return;
+    // A tap on the mic means "I am done": send it even if the loudness meter
+    // never fired (a quiet voice or a quiet microphone).
+    if (byHand && performance.now() - rec.startedAt > MIN_RECORDING_MS) rec.spoke = true;
+    rec.media.stop();
+  }
+
+  async function startRecording() {
+    if (state.listening) { stopRecording(true); return; }
+    if (state.busy) return;
+    if (synth) synth.cancel();
+    showNotice('');
+
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+    } catch (err) {
+      showNotice(t(err && err.name === 'NotFoundError' ? 'micMissing' : 'micBlocked'));
+      el.typing.open = true;
+      return;
+    }
+
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+      .find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const media = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
+    const startedAt = performance.now();
+    const rec = { media, chunks: [], spoke: false, timer: null, context: null, startedAt };
+    state.recorder = rec;
+
+    media.ondataavailable = (event) => { if (event.data && event.data.size) rec.chunks.push(event.data); };
+    media.onstop = () => {
+      clearTimeout(rec.timer);
+      stream.getTracks().forEach((track) => track.stop());
+      if (rec.context) rec.context.close().catch(() => {});
+      state.recorder = null;
+      state.listening = false;
+      renderMic();
+      if (!rec.spoke || !rec.chunks.length) { showNotice(t('micNoSpeech')); return; }
+      submitVoice(new Blob(rec.chunks, { type: media.mimeType || mime || 'audio/webm' }));
+    };
+
+    // Watch the loudness so the recording ends by itself when they stop talking.
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      rec.context = new AudioContextClass();
+      const analyser = rec.context.createAnalyser();
+      analyser.fftSize = 2048;
+      rec.context.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      let lastLoud = startedAt;
+      const watch = () => {
+        if (media.state === 'inactive') return;
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+        const now = performance.now();
+        if (Math.sqrt(sum / samples.length) > SPEECH_LEVEL) { rec.spoke = true; lastLoud = now; }
+        const finished = rec.spoke && now - lastLoud > SILENCE_MS;
+        const nobodySpoke = !rec.spoke && now - startedAt > NO_SPEECH_MS;
+        if (finished || nobodySpoke || now - startedAt > MAX_RECORDING_MS) { stopRecording(false); return; }
+        rec.timer = setTimeout(watch, 50);
+      };
+      watch();
+    } else {
+      // No loudness meter: record until the mic is tapped again or time runs out.
+      rec.spoke = true;
+      rec.timer = setTimeout(() => stopRecording(false), MAX_RECORDING_MS);
+    }
+
+    media.start();
+    state.listening = true;
+    renderMic();
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function submitVoice(blob) {
+    if (state.busy) return;
+    state.busy = true;
+    state.lastSource = 'voice';
+    renderMic();
+    try {
+      const result = await api('/api/voice', {
+        audio: await blobToBase64(blob), mime: blob.type, lang: state.lang, pending: state.pending,
+      });
+      if (result.action === 'no_speech') { showNotice(t('micNoSpeech')); return; }
+      applyResult(result, 'voice');
+    } catch (err) {
+      // The speech service failed. Say why, and fall back to the browser's own
+      // speech recognition where there is one, so the mic keeps working.
+      const reason = err.data && err.data.reason;
+      const canFallBack = Boolean(SpeechRecognition) && !isBrave;
+      if (canFallBack) state.speech = 'browser';
+      const specific = { invalid_key: 'speechKeyRejected', no_credit: 'speechNoCredit' }[reason];
+      showNotice(`${t(specific || 'speechFailed')} ${t(canFallBack ? 'speechFallback' : 'speechTypeInstead')}`);
+      if (!canFallBack) el.typing.open = true;
+      renderStaticText();
+    } finally {
+      state.busy = false;
+      renderMic();
+    }
+  }
+
+  // The mic button: record for the server, or use the browser's speech engine.
+  function useMic() {
+    if (state.speech === 'server') startRecording();
+    else startListening();
+  }
+
   // ---------- events ----------
 
   function setLanguage(lang) {
@@ -359,6 +505,7 @@
     state.lang = lang;
     state.pending = null;
     stopListening();
+    if (state.recorder) { state.recorder.chunks.length = 0; state.recorder.spoke = false; stopRecording(false); }
     if (synth) synth.cancel();
     try { localStorage.setItem('munshi.lang', lang); } catch (_) { /* private mode */ }
     renderStaticText();
@@ -366,7 +513,7 @@
     showVoiceSupportNotice();
   }
 
-  el.mic.addEventListener('click', startListening);
+  el.mic.addEventListener('click', useMic);
   el.langSwitch.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-lang]');
     if (button) setLanguage(button.dataset.lang);
@@ -411,7 +558,7 @@
     const typingNow = /^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(document.activeElement.tagName);
     if (event.code === 'Space' && !typingNow && !event.repeat) {
       event.preventDefault();
-      startListening();
+      useMic();
     }
   });
   if (synth && typeof synth.addEventListener === 'function') {
