@@ -542,3 +542,64 @@ test('silence and speech-service errors are reported, never written', async () =
     delete process.env.SARVAM_API_URL;
   }
 });
+
+test('listening early writes nothing when the server keeps the ledger', async () => {
+  const sarvam = await fakeSarvam(() => ({ status: 200, json: { request_id: 'r3', transcript: 'Kiran took 300 rupees on credit', language_code: 'en-IN' } }));
+  process.env.SARVAM_API_KEY = 'test-key';
+  process.env.SARVAM_API_URL = sarvam.url;
+  const ledger = new Ledger();
+  const server = http.createServer(createApp(ledger));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (url, body) => (await fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const audio = Buffer.from('x').toString('base64');
+  try {
+    // Waking the function up does not touch the speech service or the ledger.
+    assert.deepEqual(await post('/api/voice', { warm: true }), { ok: true, warm: true, region: null });
+    assert.equal(sarvam.seen.length, 0);
+
+    // The page sends the sentence at the first pause, before it knows the speaker has finished.
+    const early = await post('/api/voice', { audio, lang: 'en', dryRun: true });
+    assert.equal(early.dryRun, true);
+    assert.equal(early.heard, 'Kiran took 300 rupees on credit');
+    assert.equal(typeof early.timing.sttMs, 'number');
+    assert.equal(ledger.summary().entryCount, 0);
+
+    // Once the sentence is over, the page has the server write what was heard.
+    const written = await post('/api/utterance', { text: early.heard, lang: 'en' });
+    assert.equal(written.action, 'credit');
+    assert.equal(ledger.summary().entryCount, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => sarvam.server.close(resolve));
+    delete process.env.SARVAM_API_KEY;
+    delete process.env.SARVAM_API_URL;
+  }
+});
+
+test('with browser storage an early answer is complete and still writes nothing on the server', async () => {
+  const sarvam = await fakeSarvam(() => ({ status: 200, json: { request_id: 'r4', transcript: 'Kiran took 300 rupees on credit', language_code: 'en-IN' } }));
+  process.env.SARVAM_API_KEY = 'test-key';
+  process.env.SARVAM_API_URL = sarvam.url;
+  const server = http.createServer(createApp({ stateless: true, seedDemo: true }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (url, body) => (await fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const audio = Buffer.from('x').toString('base64');
+  try {
+    const first = await post('/api/ledger', {});
+    const early = await post('/api/voice', { audio, lang: 'en', dryRun: true, state: first.state });
+    // The whole answer comes back at once: the page keeps it only if the sentence ended there.
+    assert.equal(early.action, 'credit');
+    assert.equal(early.dryRun, undefined);
+    assert.equal(early.ledger.summary.totalOutstanding, 870);
+    // Thrown away by the page, it leaves no trace: the same state gives the same starting ledger.
+    const again = await post('/api/ledger', { state: first.state });
+    assert.equal(again.summary.totalOutstanding, 570);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => sarvam.server.close(resolve));
+    delete process.env.SARVAM_API_KEY;
+    delete process.env.SARVAM_API_URL;
+  }
+});
