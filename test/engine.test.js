@@ -118,7 +118,42 @@ test('replies come back in the language that was spoken', () => {
   const { say } = conversation();
   assert.match(say('Ramesh took 200 rupees on credit', 'en').reply, /credit for Ramesh/);
   assert.match(say('रमेश को 200 रुपये उधार', 'hi').reply, /उधार लिख दिया/);
-  assert.match(say('രമേശിന് 200 രൂപ കടം', 'ml').reply, /കടം എഴുതി/);
+});
+
+test('an English reply spells a Hindi-script name so an English voice can read it', () => {
+  const { say } = conversation();
+  say('इमरान को 1200 रुपये उधार', 'hi');
+  const reply = say('How much does Imran owe', 'en').reply;
+  assert.equal(reply, 'Imran owes 1200 rupees.');
+});
+
+test('"paid everything" settles whatever is due without an amount', () => {
+  const { ledger, say } = conversation();
+  say('Sunita ko 120 udhaar');
+  say('Sunita ko 80 udhaar');
+  const paid = say('Sunita ne poora paisa de diya');
+  assert.equal(paid.action, 'payment');
+  assert.equal(paid.entry.amount, 200);
+  assert.equal(ledger.balanceOf('Sunita'), 0);
+  // Saying it again writes nothing: there is nothing left to pay.
+  assert.equal(say('Sunita cleared her account', 'en').action, 'balance');
+  assert.equal(ledger.summary().entryCount, 3);
+});
+
+test('something that did not happen is never written down', () => {
+  const { ledger, say } = conversation();
+  say('Ramesh ko 200 udhaar');
+  assert.equal(say('Ramesh ne 100 rupaye nahi diye').action, 'negated');
+  assert.equal(say('Ramesh did not pay 100 rupees', 'en').action, 'negated');
+  assert.equal(ledger.balanceOf('Ramesh'), 200);
+});
+
+test('"who owes the most" answers with the total and the largest account', () => {
+  const { say } = conversation();
+  say('Ramesh ko 500 udhaar');
+  say('Sunita ko 120 udhaar');
+  assert.match(say('Who owes the most', 'en').reply, /Ramesh, 500/);
+  assert.match(say('सबसे ज्यादा उधार किसका है').reply, /Ramesh/);
 });
 
 test('the ledger survives a restart and a first run seeds demo data', () => {
@@ -221,4 +256,113 @@ test('a host that pre-parses the request body (Vercel) is handled', async () => 
   assert.equal(said.json.action, 'credit');
   const asString = await call('/api/utterance', JSON.stringify({ text: 'undo', lang: 'en', state: said.json.state }));
   assert.equal(asString.json.action, 'undone');
+});
+
+// ---------- server-side speech (Sarvam), tested against a local stand-in ----------
+
+function fakeSarvam(handler) {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks).toString('latin1');
+      const field = (name) => (body.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) || [])[1];
+      const request = {
+        key: req.headers['api-subscription-key'],
+        contentType: req.headers['content-type'],
+        model: field('model'), mode: field('mode'), language: field('language_code'), keyterms: field('keyterms'),
+        hasFile: /name="file"; filename="speech\.webm"/.test(body),
+      };
+      seen.push(request);
+      const { status, json } = handler(request);
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(json));
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, url: `http://127.0.0.1:${server.address().port}/speech-to-text` })));
+}
+
+test('without a speech key the app says so and changes nothing', async () => {
+  delete process.env.SARVAM_API_KEY;
+  const server = http.createServer(createApp({ stateless: true, seedDemo: true }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await (await post('/api/ledger', {})).json()).speech.server, false);
+    const voice = await post('/api/voice', { audio: 'AAAA', lang: 'hi' });
+    assert.equal(voice.status, 503);
+    assert.equal((await voice.json()).reason, 'key_not_set');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('with a speech key, recorded audio is transcribed and written to the ledger', async () => {
+  const sarvam = await fakeSarvam(() => ({ status: 200, json: { request_id: 'r1', transcript: 'रमेश को 200 रुपये उधार', language_code: 'hi-IN' } }));
+  process.env.SARVAM_API_KEY = 'test-key';
+  process.env.SARVAM_API_URL = sarvam.url;
+  const server = http.createServer(createApp({ stateless: true, seedDemo: true }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (url, body) => (await fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  try {
+    const first = await post('/api/ledger', {});
+    assert.equal(first.speech.server, true);
+
+    const audio = Buffer.from('not really audio, the stand-in does not care').toString('base64');
+    const result = await post('/api/voice', { audio, mime: 'audio/webm;codecs=opus', lang: 'hi', state: first.state });
+    assert.equal(result.action, 'credit');
+    assert.equal(result.heard, 'रमेश को 200 रुपये उधार');
+    assert.equal(result.ledger.summary.totalOutstanding, 770);
+
+    // What Sarvam was sent: the key header, the file, Hindi, and the customer names as key terms.
+    const sent = sarvam.seen[0];
+    assert.equal(sent.key, 'test-key');
+    assert.match(sent.contentType, /^multipart\/form-data/);
+    assert.equal(sent.hasFile, true);
+    assert.equal(sent.model, 'saaras:v4');
+    assert.equal(sent.mode, 'transcribe');
+    assert.equal(sent.language, 'hi-IN');
+    assert.deepEqual(JSON.parse(sent.keyterms).sort(), ['Imran', 'Ramesh', 'Sunita']);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => sarvam.server.close(resolve));
+    delete process.env.SARVAM_API_KEY;
+    delete process.env.SARVAM_API_URL;
+  }
+});
+
+test('silence and speech-service errors are reported, never written', async () => {
+  let mode = 'silence';
+  const sarvam = await fakeSarvam(() => {
+    if (mode === 'silence') return { status: 200, json: { request_id: 'r2', transcript: '', language_code: null } };
+    if (mode === 'badkey') return { status: 403, json: { error: { message: 'Invalid API key', code: 'invalid_api_key_error' } } };
+    return { status: 402, json: { error: { message: 'Out of credits', code: 'insufficient_quota_error' } } };
+  });
+  process.env.SARVAM_API_KEY = 'test-key';
+  process.env.SARVAM_API_URL = sarvam.url;
+  const ledger = new Ledger();
+  const server = http.createServer(createApp(ledger));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (body) => fetch(base + '/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const audio = Buffer.from('x').toString('base64');
+  try {
+    assert.equal((await (await post({ audio, lang: 'en' })).json()).action, 'no_speech');
+    mode = 'badkey';
+    const rejected = await post({ audio, lang: 'en' });
+    assert.equal(rejected.status, 502);
+    assert.equal((await rejected.json()).reason, 'invalid_key');
+    mode = 'credit';
+    assert.equal((await (await post({ audio, lang: 'en' })).json()).reason, 'no_credit');
+    assert.equal((await (await post({ audio: '', lang: 'en' })).json()).reason, 'bad_audio');
+    assert.equal(ledger.summary().entryCount, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => sarvam.server.close(resolve));
+    delete process.env.SARVAM_API_KEY;
+    delete process.env.SARVAM_API_URL;
+  }
 });

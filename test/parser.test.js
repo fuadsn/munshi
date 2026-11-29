@@ -83,6 +83,37 @@ test('Malayalam, including case endings on the name', () => {
   ]);
 });
 
+test('everyday phrasings a shopkeeper might use instead', () => {
+  check([
+    ['रमेश से ₹300 मिल गए', PAYMENT, 'रमेश', 300],
+    ['रमेश के खाते में 200 रुपये जोड़ दो', CREDIT, 'रमेश', 200],
+    ['इमरान भाई को डेढ़ सौ रुपये उधार', CREDIT, 'इमरान', 150],
+    ['रमेश पर कितना उधार है', BALANCE, 'रमेश', null],
+    ['सबसे ज्यादा उधार किसका है', TOTAL, null, null],
+    ['Ramesh ne 200 rupees pay kiye', PAYMENT, 'Ramesh', 200],
+    ['Ramesh bhai ko 150 udhaar de do', CREDIT, 'Ramesh', 150],
+    ['Put 200 rupees on Ramesh account', CREDIT, 'Ramesh', 200],
+    ['Ramesh has taken 200 rupees worth of goods on credit', CREDIT, 'Ramesh', 200],
+    ['I received 100 rupees from Ramesh', PAYMENT, 'Ramesh', 100],
+    ['Sunita paid fifteen hundred rupees', PAYMENT, 'Sunita', 1500],
+    ['Who owes the most', TOTAL, null, null],
+    ['How much do I have to collect in total', TOTAL, null, null],
+    ['what can I say', HELP, null, null],
+    ['Delete the last entry', UNDO, null, null],
+  ]);
+});
+
+test('paid-in-full and negation are flagged for the engine', () => {
+  const full = parseUtterance('Sunita ne poora paisa de diya');
+  assert.equal(full.intent, PAYMENT);
+  assert.equal(full.full, true);
+  assert.equal(full.amount, null);
+  assert.equal(parseUtterance('पूरा हिसाब बताओ').full, false);
+  assert.equal(parseUtterance('Ramesh ne 100 rupaye nahi diye').negated, true);
+  assert.equal(parseUtterance("Ramesh didn't pay 100 rupees").negated, true);
+  assert.equal(parseUtterance('Ramesh ne 100 rupaye diye').negated, false);
+});
+
 test('the amount is the number next to the currency word', () => {
   check([['Ramesh ko 2 kilo cheeni 90 rupaye udhaar', CREDIT, 'Ramesh', 90]]);
 });
