@@ -9,6 +9,8 @@
  *   POST /api/utterance    { text, alternatives?, lang, pending? } -> spoken reply
  *   POST /api/voice        { audio (base64), mime, lang, pending? } -> same, after
  *                          server-side speech recognition (needs SARVAM_API_KEY)
+ *                          { warm: true } only wakes the function up;
+ *                          { dryRun: true } listens without writing anything
  *   POST /api/undo         remove the last entry
  *   POST /api/reset        { confirm: true } -> empty the book
  *   GET  /healthz          liveness probe
@@ -167,6 +169,9 @@ function createApp(options) {
           return sendJson(res, 503, { ok: false, error: 'speech_failed', reason: 'key_not_set', message: 'Server speech: key not set' });
         }
         const body = await readJson(req);
+        // The page calls this when the mic is tapped, so that this function is
+        // awake (and its connection open) by the time the sentence arrives.
+        if (body.warm) return sendJson(res, 200, { ok: true, warm: true, region: process.env.VERCEL_REGION || null });
         const ledger = ledgerFor(body);
         const lang = LANGS.includes(body.lang) ? body.lang : DEFAULT_LANG;
         let heard;
@@ -188,6 +193,13 @@ function createApp(options) {
         const timing = { sttMs: Date.now() - sttStarted, region: process.env.VERCEL_REGION || null };
         if (!heard.transcript) {
           return sendJson(res, 200, withStorage(ledger, { ok: true, action: 'no_speech', heard: '', reply: '', pending: body.pending || null, ledger: ledger.snapshot(), timing }));
+        }
+        // Listen only: the page sends the sentence at the first pause, before
+        // it is sure the speaker has finished, so nothing may be written yet.
+        // (With browser storage nothing is ever written here: the page decides
+        // whether to keep the result, so it gets the full answer straight away.)
+        if (body.dryRun && !stateless) {
+          return sendJson(res, 200, withStorage(ledger, { ok: true, dryRun: true, heard: heard.transcript, timing }));
         }
         const result = handleUtterance({ text: heard.transcript, lang, pending: body.pending }, ledger);
         return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot(), timing }));

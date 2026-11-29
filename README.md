@@ -88,6 +88,23 @@ Things that make it work in a real shop:
     Firefox and Safari. The names already in the ledger are passed along as key
     terms so they are heard correctly. If Sarvam fails, Munshi says why and
     falls back to browser speech, then to typing.
+- **Fast replies.** Waiting is what makes a voice app feel broken, so with
+  server speech three things keep the gap between the last word and the answer
+  short:
+  - The recording ends by itself about 0.7 s after the last word.
+    `public/vad.js` decides when. It measures the room's noise and the
+    speaker's own loudness instead of using a fixed threshold, so a fan or
+    traffic does not keep the microphone open, and a click is not mistaken for
+    a word.
+  - At the first 0.3 s pause the sentence so far is already on its way to the
+    speech service. If nothing more is said, that answer is used; if the
+    speaker carries on, it is thrown away and nothing is written. The wait for
+    the end of the sentence and the trip to the server overlap instead of
+    adding up.
+  - Pressing the mic button wakes up the microphone and the server before the
+    sentence starts. On a computer the microphone stays ready for 20 seconds
+    after a sentence, so a follow-up answer is caught from its first syllable;
+    on a phone it is closed after every sentence.
 - **Speech out** uses the voices built into the browser or phone.
 - **Understanding** is a small rule-based parser (`src/parser.js`). It is
   offline, answers in milliseconds, and every decision can be explained, which
@@ -114,7 +131,8 @@ src/serverless.js    entry point for hosts with no disk (the Vercel demo)
 api/                 Vercel functions, one line each, pointing at src/serverless.js
 vercel.json          Vercel settings
 public/              the app (HTML, CSS, JS, no build step)
-test/                parser, engine, API and speech tests
+public/vad.js        decides when a spoken sentence has ended
+test/                parser, engine, API, speech and end-of-speech tests
 ```
 
 ## Settings
@@ -134,7 +152,8 @@ The live demo at https://munshi-ecru.vercel.app is this repo on Vercel. The
 repo deploys as it is: `public/` is served as static files and the files in
 `api/` become serverless functions. Server speech is switched on there:
 `SARVAM_API_KEY` is set under the project's Environment Variables, so the mic
-on the live demo works in any browser.
+on the live demo works in any browser. `vercel.json` runs the functions in
+Mumbai (`bom1`), close to the people speaking and to the speech service.
 
 A serverless function has no disk that survives between requests, so on Vercel
 the app switches to **browser storage**: each visitor's browser keeps its own
@@ -152,8 +171,9 @@ docker run --rm -v "$PWD":/app -w /app node:22-alpine node --test
 ```
 
 The tests cover the parser, the conversation engine (slot filling, undo,
-unknown names, paying in full), persistence, the HTTP API, and the speech
-path against a local stand-in for the Sarvam API.
+unknown names, paying in full), persistence, the HTTP API, the speech path
+against a local stand-in for the Sarvam API, and the end-of-speech detector
+(quiet rooms, steady noise, pauses in mid-sentence, clicks, quiet voices).
 
 ## Known limits
 
@@ -163,7 +183,10 @@ path against a local stand-in for the Sarvam API.
 - Both speech sources need internet. Browser speech sends audio to the browser
   vendor's service. Server speech sends each recording through Munshi's server
   to Sarvam. Munshi itself stores no audio.
-- A spoken sentence is limited to 15 seconds.
+- A spoken sentence is limited to 12 seconds.
+- The end-of-speech detector is tuned on synthesised voices with added noise,
+  not yet on recordings from real shops. A pause longer than 0.7 s in the
+  middle of a sentence ends it; Munshi then asks for whatever is missing.
 - Browsers only allow the microphone on `localhost` or over HTTPS.
 - Spoken replies need a Hindi or English voice on the device. Where one is
   missing the reply is shown as text instead of being read by the wrong voice.
