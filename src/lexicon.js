@@ -33,7 +33,7 @@ const CURRENCY = wordClass(
 
 const UNDO = wordClass(
   'undo cancel galat galti hatao hata hatado mitao mita delete remove erase wrong mistake ' +
-  'गलत गलती हटाओ हटा मिटाओ मिटा कैंसिल डिलीट अनडू',
+  'radd गलत गलती हटाओ हटा मिटाओ मिटा कैंसिल कैंसल रद्द डिलीट अनडू',
   ['തെറ്റ', 'മായ്ക്ക', 'മായ്ച്ച', 'റദ്ദാക്ക', 'ക്യാൻസൽ', 'ഡിലീറ്റ്'],
 );
 
@@ -50,7 +50,7 @@ const QUESTION = wordClass(
 );
 
 const BALANCE = wordClass(
-  'balance baaki baki bakaya bakaaya hisaab hisab owe owes due dues pending outstanding collect ' +
+  'balance baaki baki bakaya bakaaya hisaab hisab owe owes due dues pending outstanding collect remaining ' +
   'बाकी बकाया हिसाब बैलेंस',
   ['ബാക്കി', 'കണക്ക', 'കിട്ടാന', 'തരാന', 'ബാലൻസ്'],
 );
@@ -59,8 +59,9 @@ const BALANCE = wordClass(
 const PAY_STRONG = wordClass(
   'jama chukaya chukaye chukai chuka chukta wapas vapas waapas lautaya lautaye lauta mile mila mili mil ' +
   'paid pays pay paying payment received receive repaid repay returned return settled settle cleared deposit deposited ' +
-  'aaye aaya aagaye aagaya ' +
-  'जमा चुकाया चुकाए चुकाई चुका चुकता वापस लौटाया लौटाए लौटा मिले मिला मिली मिल पेमेंट पेड रिसीव रिसीव्ड आए आया',
+  'aaye aaya aagaye aagaya bhugtan sent transferred transfer bheje bheja bhej ' +
+  'जमा चुकाया चुकाए चुकाई चुका चुकता वापस लौटाया लौटाए लौटा मिले मिला मिली मिल पेमेंट पेड रिसीव रिसीव्ड आए आया ' +
+  'भुगतान भेजे भेजा भेज ट्रांसफर',
   ['തന്ന', 'കിട്ടി', 'അടച്ച', 'തിരിച്ച', 'തിരികെ', 'വരവ'],
 );
 
@@ -72,12 +73,12 @@ const CREDIT_STRONG = wordClass(
 
 // "gave" is a payment or a credit depending on who gave to whom.
 const GIVE = wordClass(
-  'diya diye diyaa di de dee gave give gives giving given दिया दिए दिये दी दे गेव',
+  'diya diye diyaa di de dee dekar gave give gives giving given दिया दिए दिये दी दे देकर गेव',
   ['കൊടുത്ത'],
 );
 // Only these say the giving has already happened. A bare "give" or "de" may be
 // a request, a promise or an obligation, so it is never read as money received.
-const GIVE_DONE = wordClass('diya diye diyaa di gave given giving दिया दिए दिये दी गेव', ['കൊടുത്ത']);
+const GIVE_DONE = wordClass('diya diye diyaa di dekar gave given giving दिया दिए दिये दी देकर गेव', ['കൊടുത്ത']);
 // "de gaya" (gave and left), "de chuka" (has given), "de raha hai" (is giving right now)
 const DONE_AFTER_STEM = wordClass(
   'gaya gayi gaye chuka chuki chuke raha rahi rahe गया गई गयी गए चुका चुकी चुके रहा रही रहे',
@@ -103,7 +104,7 @@ const HINDI_WILL_RECEIVE = wordClass('milega milenge aayega aayenge मिले
 const RECEIVE = wordClass('take collect get receive recover');
 // A payment that is stated as finished outranks any "will" or "has to" in the same sentence.
 const PAID_ALREADY = wordClass(
-  'paid gave given received returned repaid settled deposited cleared ' +
+  'paid gave given received returned repaid settled deposited cleared sent transferred dekar देकर ' +
   'diya diye di mila mile mili chukaya chukaye lautaya lautaye ' +
   'दिया दिए दिये दी मिला मिले मिली चुकाया चुकाए लौटाया लौटाए',
 );
@@ -171,6 +172,7 @@ const STOPWORDS = wordClass(
   'whom which maximum max least t m d ll ve re tomorrow later soon ' +
   'uh um umm uhh uhm er erm hmm hm ah oh like well actually basically ' +
   'made make makes making done doing getting taking came come went said says want wants wanted ' +
+  'people customers log logon grahak grahakon online upi gpay paytm phonepe cash ' +
   'advance half rest remaining left extra less bill time day week month morning evening night already ' +
   'because if when his hers total sum together altogether please thanks thank ' +
   // Hindi, romanised
@@ -190,6 +192,7 @@ const STOPWORDS = wordClass(
   'ज़्यादा किस कौनसा भाई भैया साहब साब मैडम लास्ट प्लीज ओके ' +
   'अरे अच्छा मतलब बस यार उम्म हम्म परसों बाद मुझे मुझको मुझसे हमें हमको हम ' +
   'नया नई मिलाकर मिलाके जोड़कर जोड़के कुछ थोड़ा थोड़े सिर्फ हुआ हुए चुकी दिया आ ' +
+  'लोग लोगों ग्राहक ग्राहकों कस्टमर कस्टमर्स ' +
   // English words as Hindi speech-to-text spells them
   'मनी इन एडवांस अमाउंट हाफ बिल टाइम मेड मेक डन गिव टेक ओन ऑन द ऑफ फॉर टू फ्रॉम हैज है़ज ' +
   // Malayalam (exact forms)

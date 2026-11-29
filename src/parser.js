@@ -223,7 +223,9 @@ function parseUtterance(text, opts = {}) {
       tokens.some((t, i) => L.matches(L.GIVE, t) && L.matches(L.DONE_AFTER_STEM, tokens[i + 1]));
     const settleWord = tokens.some((t, i) => L.matches(L.SETTLE, t) && !L.matches(L.STATE_AFTER_SETTLE, tokens[i + 1])) ||
       SETTLE_PHRASES.some((p) => sentence.includes(p));
-    const paidInFull = name && !later && !isQuestion && !has(L.QUESTION) && (settleWord ||
+    // "paid the balance", "बाकी पैसे दे दिए": what was left has been paid.
+    const paidTheRest = has(L.BALANCE) && (has(L.PAID_ALREADY) || gaveAlready) && role !== 'recipient';
+    const paidInFull = name && !later && !isQuestion && !has(L.QUESTION) && (settleWord || paidTheRest ||
       (has(L.FULL) && (has(L.PAY_STRONG) || (gaveAlready && role !== 'recipient'))));
 
     if (has(L.UNDO)) intent = INTENTS.UNDO;
