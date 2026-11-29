@@ -3,16 +3,14 @@
 /**
  * What the app says back, in the language the shopkeeper is speaking.
  * Every reply is a full sentence because it is read aloud, not just shown.
- *
- * Malayalam replies put the name before a colon instead of inflecting it,
- * so no case ending is ever attached to a customer name by code.
  */
 
-const LANGS = ['hi', 'en', 'ml'];
+const LANGS = ['hi', 'en'];
 
+// Plain digits with no thousands separator: a speech voice reads "1200"
+// correctly but can stumble on "1,200". The ledger on screen formats its own.
 function money(amount) {
-  const rounded = Math.round(amount * 100) / 100;
-  return rounded.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  return String(Math.round(amount * 100) / 100);
 }
 
 function balanceLine(lang, name, balance) {
@@ -21,11 +19,6 @@ function balanceLine(lang, name, balance) {
     if (balance > 0) return `${name} now owes ${b} rupees.`;
     if (balance < 0) return `${name} has ${b} rupees in advance.`;
     return `${name}'s account is settled.`;
-  }
-  if (lang === 'ml') {
-    if (balance > 0) return `ഇനി ബാക്കി ${b} രൂപ.`;
-    if (balance < 0) return `${b} രൂപ അഡ്വാൻസ് ഉണ്ട്.`;
-    return 'കണക്ക് തീർന്നു.';
   }
   if (balance > 0) return `अब कुल बाकी ${b} रुपये।`;
   if (balance < 0) return `${name} के ${b} रुपये एडवांस जमा हैं।`;
@@ -56,6 +49,7 @@ const TEMPLATES = {
     askName: () => 'किसके खाते में?',
     askType: ({ name, amount }) => `${name}, ${money(amount)} रुपये। उधार या जमा?`,
     badAmount: () => 'यह रकम सही नहीं लग रही। रकम दोबारा बोलिए।',
+    negated: () => 'मैंने कुछ नहीं लिखा। जो हुआ वह बोलिए, जैसे: रमेश ने 100 रुपये दिए।',
     unknown: () => 'समझ नहीं आया। ऐसे बोलिए: रमेश को 200 रुपये उधार।',
     help: () => 'आप बोल सकते हैं: रमेश को 200 रुपये उधार। रमेश ने 100 रुपये दिए। रमेश का कितना बाकी है। या, पिछली एंट्री हटाओ।',
   },
@@ -82,34 +76,9 @@ const TEMPLATES = {
     askName: () => 'Whose account?',
     askType: ({ name, amount }) => `${name}, ${money(amount)} rupees. Is that credit or a payment?`,
     badAmount: () => 'That amount does not look right. Please say the amount again.',
+    negated: () => 'I did not write anything. Tell me what did happen, for example: Ramesh paid 100 rupees.',
     unknown: () => 'Sorry, I did not get that. Try: Ramesh took 200 rupees on credit.',
     help: () => 'You can say: Ramesh took 200 rupees on credit. Ramesh paid 100 rupees. How much does Ramesh owe? Or, undo the last entry.',
-  },
-  ml: {
-    credit: ({ name, amount, balance, isNew }) =>
-      `${isNew ? `${name}: പുതിയ അക്കൗണ്ട് തുറന്നു. ` : ''}${name}: ${money(amount)} രൂപ കടം എഴുതി. ${balanceLine('ml', name, balance)}`,
-    payment: ({ name, amount, balance }) =>
-      `${name}: ${money(amount)} രൂപ വരവ് വെച്ചു. ${balanceLine('ml', name, balance)}`,
-    balance: ({ name, balance }) => {
-      if (balance > 0) return `${name}: ${money(balance)} രൂപ ബാക്കിയുണ്ട്.`;
-      if (balance < 0) return `${name}: ${money(-balance)} രൂപ അഡ്വാൻസ് ഉണ്ട്.`;
-      return `${name}: ബാക്കി ഒന്നുമില്ല.`;
-    },
-    total: ({ total, count, top }) =>
-      count === 0
-        ? 'ആരും ഒന്നും തരാനില്ല.'
-        : `ആകെ ${count} പേരിൽ നിന്ന് ${money(total)} രൂപ കിട്ടാനുണ്ട്.${top && count > 1 ? ` ഏറ്റവും കൂടുതൽ ${top.name}: ${money(top.balance)} രൂപ.` : ''}`,
-    undone: ({ name, amount, type }) =>
-      `അവസാനത്തെ എൻട്രി മായ്ച്ചു: ${name}, ${money(amount)} രൂപ ${type === 'credit' ? 'കടം' : 'വരവ്'}.`,
-    nothingToUndo: () => 'മായ്ക്കാൻ എൻട്രി ഒന്നുമില്ല.',
-    notFound: ({ name, suggestion }) =>
-      `${name} എന്ന പേരിൽ അക്കൗണ്ട് കണ്ടില്ല.${suggestion ? ` ${suggestion} ആണോ ഉദ്ദേശിച്ചത്?` : ''}`,
-    askAmount: ({ name }) => (name ? `${name}: എത്ര രൂപ?` : 'എത്ര രൂപ?'),
-    askName: () => 'ആരുടെ കണക്കിൽ?',
-    askType: ({ name, amount }) => `${name}, ${money(amount)} രൂപ. കടമാണോ, തന്നതാണോ?`,
-    badAmount: () => 'ഈ തുക ശരിയല്ലെന്ന് തോന്നുന്നു. തുക വീണ്ടും പറയൂ.',
-    unknown: () => 'മനസ്സിലായില്ല. ഇങ്ങനെ പറയൂ: രമേശിന് 200 രൂപ കടം.',
-    help: () => 'ഇങ്ങനെ പറയാം: രമേശിന് 200 രൂപ കടം. രമേശ് 100 രൂപ തന്നു. രമേശിന്റെ ബാക്കി എത്ര. അല്ലെങ്കിൽ, അവസാനത്തെ എൻട്രി മായ്ക്കൂ.',
   },
 };
 

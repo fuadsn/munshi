@@ -15,6 +15,7 @@
 const { parseUtterance, INTENTS } = require('./parser');
 const { reply, LANGS } = require('./replies');
 const { Ledger } = require('./store');
+const { nameForReply } = require('./translit');
 
 const ENTRY_INTENTS = new Set([INTENTS.CREDIT, INTENTS.PAYMENT]);
 const MAX_ALTERNATIVES = 5;
@@ -48,7 +49,7 @@ function mergeWithPending(frame, pending) {
 }
 
 function completeness(frame) {
-  if (ENTRY_INTENTS.has(frame.intent)) return frame.name && frame.amount ? 3 : 2;
+  if (ENTRY_INTENTS.has(frame.intent)) return frame.name && (frame.amount || frame.full) ? 3 : 2;
   if (frame.intent === INTENTS.BALANCE) return frame.name ? 3 : 2;
   if (frame.intent) return 3;
   if (frame.name && frame.amount) return 2;
@@ -75,12 +76,21 @@ function handleUtterance(input, ledger) {
     .map((s) => s.trim().slice(0, MAX_TEXT_LENGTH))
     .slice(0, MAX_ALTERNATIVES);
 
+  // Names are written the way the reply's voice can read them.
+  const spoken = (data) => {
+    const out = { ...data };
+    if (out.name) out.name = nameForReply(out.name, lang);
+    if (out.suggestion) out.suggestion = nameForReply(out.suggestion, lang);
+    if (out.top) out.top = { ...out.top, name: nameForReply(out.top.name, lang) };
+    return out;
+  };
+
   const done = (action, key, data = {}, extra = {}) => ({
     ok: true,
     lang,
     heard: extra.heard || candidates[0] || '',
     action,
-    reply: reply(lang, key, data),
+    reply: reply(lang, key, spoken(data)),
     pending: extra.pending ? cleanPending(extra.pending) : null,
     entry: extra.entry || null,
     focus: extra.focus || null,
@@ -89,7 +99,8 @@ function handleUtterance(input, ledger) {
   if (!candidates.length) return done('unknown', 'unknown');
 
   const { frame, text: heard } = understand(candidates, pending);
-  const { intent, name, amount } = frame;
+  const { intent, name } = frame;
+  let { amount } = frame;
 
   if (intent === INTENTS.HELP) return done('help', 'help', {}, { heard });
 
@@ -120,6 +131,18 @@ function handleUtterance(input, ledger) {
   }
 
   if (ENTRY_INTENTS.has(intent)) {
+    // "Ramesh ne paise nahi diye": nothing happened, so nothing is written.
+    if (frame.negated) return done('negated', 'negated', {}, { heard });
+
+    // "Sunita ne poora paisa de diya": the amount is whatever she owes.
+    if (intent === INTENTS.PAYMENT && frame.full && name && !amount) {
+      const { customer, missing } = lookup();
+      if (missing) return missing;
+      const due = ledger.balanceOf(customer.name);
+      if (due <= 0) return done('balance', 'balance', { name: customer.name, balance: due }, { heard, focus: customer.name });
+      amount = due;
+    }
+
     if (!name) return done('ask', 'askName', {}, { heard, pending: { intent, amount, ask: 'name' } });
     if (!amount) return done('ask', 'askAmount', { name }, { heard, pending: { intent, name, ask: 'amount' } });
     if (!Ledger.validAmount(amount)) return done('ask', 'badAmount', {}, { heard, pending: { intent, name, ask: 'amount' } });

@@ -26,35 +26,40 @@ function matches(cls, token) {
 }
 
 const CURRENCY = wordClass(
-  'rupaye rupay rupaya rupiya rupiye rupaiye rupees rupee rs inr bucks रुपये रुपए रुपया रुपयों रुपे रुपय',
+  'rupaye rupay rupaya rupiya rupiye rupaiye rupees rupee rs inr bucks ' +
+  'रुपये रुपए रुपया रुपयों रुपे रुपय रूपये रूपए रूपया रुपीस रुपीज',
   ['രൂപ'],
 );
 
 const UNDO = wordClass(
-  'undo cancel galat galti hatao hata hatado mitao mita delete remove erase गलत गलती हटाओ हटा मिटाओ मिटा कैंसिल डिलीट',
+  'undo cancel galat galti hatao hata hatado mitao mita delete remove erase wrong mistake ' +
+  'गलत गलती हटाओ हटा मिटाओ मिटा कैंसिल डिलीट अनडू',
   ['തെറ്റ', 'മായ്ക്ക', 'മായ്ച്ച', 'റദ്ദാക്ക', 'ക്യാൻസൽ', 'ഡിലീറ്റ്'],
 );
 
 const TOTAL = wordClass(
-  'total kul sabka sabki sabke sab sabhi everyone everybody all overall altogether कुल सबका सबकी सबके सब सभी टोटल',
+  'total kul sabka sabki sabke sab sabhi sabse everyone everybody all overall altogether most highest ' +
+  'कुल सबका सबकी सबके सब सभी सबसे टोटल',
   ['ആകെ', 'മൊത്ത', 'എല്ലാവര', 'എല്ലാം', 'ടോട്ടൽ'],
 );
 
 const QUESTION = wordClass(
-  'kitna kitne kitni how what whats kya कितना कितने कितनी क्या',
+  'kitna kitne kitni how what whats kya who whose kiska kiski kiske kaun ' +
+  'कितना कितने कितनी क्या किसका किसकी किसके कौन',
   ['എത്ര'],
 );
 
 const BALANCE = wordClass(
-  'balance baaki baki bakaya bakaaya hisaab hisab owe owes due dues pending outstanding बाकी बकाया हिसाब बैलेंस',
+  'balance baaki baki bakaya bakaaya hisaab hisab owe owes due dues pending outstanding collect ' +
+  'बाकी बकाया हिसाब बैलेंस',
   ['ബാക്കി', 'കണക്ക', 'കിട്ടാന', 'തരാന', 'ബാലൻസ്'],
 );
 
 // The customer handed money to the shop.
 const PAY_STRONG = wordClass(
-  'jama chukaya chukaye chukai chuka chukta wapas vapas waapas lautaya lautaye lauta mile mila mili ' +
-  'paid pays pay payment received receive repaid repay returned return settled settle deposit deposited ' +
-  'जमा चुकाया चुकाए चुकाई चुका चुकता वापस लौटाया लौटाए लौटा मिले मिला मिली पेमेंट',
+  'jama chukaya chukaye chukai chuka chukta wapas vapas waapas lautaya lautaye lauta mile mila mili mil ' +
+  'paid pays pay payment received receive repaid repay returned return settled settle cleared deposit deposited ' +
+  'जमा चुकाया चुकाए चुकाई चुका चुकता वापस लौटाया लौटाए लौटा मिले मिला मिली मिल पेमेंट पेड रिसीव रिसीव्ड',
   ['തന്ന', 'കിട്ടി', 'അടച്ച', 'തിരിച്ച', 'തിരികെ', 'വരവ'],
 );
 
@@ -79,11 +84,19 @@ const TAKE = wordClass(
 
 // "write it down" style verbs: a credit unless something stronger says otherwise.
 const CREDIT_WEAK = wordClass(
-  'likho likh likhna likhiye likhdo add jodo jod chadhao chadha note लिखो लिख लिखना लिखिए जोड़ो जोड़ चढ़ाओ चढ़ा नोट',
+  'likho likh likhna likhiye likhdo add put jodo jod chadhao chadha daalo dalo daal note ' +
+  'लिखो लिख लिखना लिखिए जोड़ो जोड़ चढ़ाओ चढ़ा डालो डाल नोट ऐड एड',
   ['എഴുത', 'ചേർക്ക'],
 );
 
 const HELP = wordClass('help madad मदद हेल्प', ['സഹായ']);
+
+// "Sunita ne poora paisa de diya": pay off whatever is due, no amount spoken.
+const FULL = wordClass('poora pura poore puri saara sara saare full fully entire everything complete पूरा पूरे पूरी सारा सारे');
+const SETTLE = wordClass('chukta settled settle cleared clear चुकता');
+
+// "Ramesh ne paise nahi diye": something did NOT happen, so nothing is written.
+const NEGATION = wordClass('nahi nahin not never didn hasn doesn wasn don mat नहीं मत');
 
 // Case markers. Hindi ones follow the name, English ones come before it.
 const MARKERS = {
@@ -105,17 +118,19 @@ const STOPWORDS = wordClass(
   'today yesterday now just again last previous latest recent tell show say much many money amount cash ' +
   'towards against as new customer shop okay ok hey hello hi back up down out off them will can could should ' +
   'would there here yes no not so then also too only still name named called one mr mrs sir madam some ' +
+  'whom which maximum max least t m d ll ve re ' +
   // Hindi, romanised
   'ko ne ka ki ke se mein me main par pe hai hain tha thi ho hoga hua hui kar karo karna kardo kiya kiye ' +
   'dijiye dena batao bata bataiye dikhao dikha aaj kal abhi phir aur bhi ye yeh wo woh is us iska uska unka ' +
   'inka mera meri mere hamara apna saaman saman samaan maal paisa paise khate khaate pichla pichhla pichli ' +
   'aakhri aakhiri wala wali wale gaya gayi gaye raha rahi tak ab haan nahi nahin ji zara jara naam rakh ' +
-  'rakho ek do upar baar toh to hi na ' +
+  'rakho ek do upar baar toh to hi na zyada jyada jyaada zyaada kis kaunsa bhai bhaiya sahab saab saheb ' +
   // Hindi, Devanagari
   'को ने का की के से में मे मैं पर पे है हैं था थी थे हो होगा हुआ हुई कर करो करना करदो किया किए ' +
   'दीजिए देना बताओ बता बताइए दिखाओ दिखा आज कल अभी फिर और भी ये यह वो वह इस उस इसका उसका उनका इनका ' +
   'मेरा मेरी मेरे हमारा अपना सामान माल पैसा पैसे खाते खाता अकाउंट एंट्री पिछला पिछली आखिरी आख़िरी ' +
   'वाला वाली वाले गया गई गयी गए रहा रही तक अब हां नहीं जी ज़रा नाम रख रखो एक दो ऊपर बार तो ही ना ' +
+  'ज़्यादा किस कौनसा भाई भैया साहब साब मैडम लास्ट प्लीज ओके ' +
   // Malayalam (exact forms)
   'നിന്ന് നിന്നും ആണ് ആണോ ഉണ്ട് ഉണ്ടോ ഇന്ന് ഇന്നലെ ഇപ്പോൾ പണം പൈസ ഈ ആ ഒരു ഞാൻ എന്റെ എനിക്ക് ' +
   'വീണ്ടും കൂടി ആയി എന്ന പേരിൽ അവസാന',
@@ -125,5 +140,5 @@ const STOPWORDS = wordClass(
 
 module.exports = {
   matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, PAY_STRONG, CREDIT_STRONG,
-  GIVE, TAKE, CREDIT_WEAK, HELP, MARKERS, STOPWORDS,
+  GIVE, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, NEGATION, MARKERS, STOPWORDS,
 };

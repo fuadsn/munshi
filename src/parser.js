@@ -26,7 +26,14 @@ const INTENTS = Object.freeze({
 
 const KEYWORD_CLASSES = [
   L.CURRENCY, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
-  L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.STOPWORDS,
+  L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE,
+  L.NEGATION, L.STOPWORDS,
+];
+
+// Whole-sentence ways of asking for help that share words with other intents.
+const HELP_PHRASES = [
+  'what can i say', 'what can i ask', 'what can you do', 'how do i use', 'how to use',
+  'kya bol sakt', 'kya bolu', 'kaise bolu', 'क्या बोल सकत', 'क्या बोलूं', 'कैसे बोलूं',
 ];
 
 const MAX_NAME_WORDS = 3;
@@ -152,13 +159,21 @@ function parseUtterance(text, opts = {}) {
   const role = found ? found.role : null;
 
   let intent = null;
+  let full = false;
+  const sentence = tokens.join(' ');
 
   if (!amount) {
+    // "Sunita ne poora paisa de diya" / "Sunita cleared her account":
+    // a payment of whatever is due, with no amount spoken.
+    const paidInFull = name && (has(L.SETTLE) ||
+      (has(L.FULL) && (has(L.PAY_STRONG) || (has(L.GIVE) && role !== 'recipient'))));
+
     if (has(L.UNDO)) intent = INTENTS.UNDO;
+    else if (has(L.HELP) || HELP_PHRASES.some((p) => sentence.includes(p))) intent = INTENTS.HELP;
+    else if (paidInFull) { intent = INTENTS.PAYMENT; full = true; }
     else if (has(L.QUESTION) || has(L.BALANCE) || has(L.TOTAL)) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
     else if (has(L.PAY_STRONG)) intent = INTENTS.PAYMENT;
     else if (has(L.CREDIT_STRONG)) intent = INTENTS.CREDIT;
-    else if (has(L.HELP)) intent = INTENTS.HELP;
   } else if (has(L.PAY_STRONG)) {
     intent = INTENTS.PAYMENT;
   } else if (has(L.CREDIT_STRONG)) {
@@ -182,6 +197,8 @@ function parseUtterance(text, opts = {}) {
     intent,
     name,
     amount: amount ? Math.round(amount.value * 100) / 100 : null,
+    full,
+    negated: has(L.NEGATION),
     tokens,
   };
 }

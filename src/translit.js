@@ -38,31 +38,44 @@ const MAL_VIRAMA = '്';
 
 function indicToLatin(word, { consonants, vowels, signs, virama, chillu = {}, dropFinalSchwa }) {
   const chars = Array.from(word);
-  let out = '';
+  // Units of { c: consonant sound, v: vowel sound, schwa: the vowel is the unwritten "a" }.
+  const units = [];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
     const next = chars[i + 1];
     if (consonants[c]) {
-      out += consonants[c];
-      if (next === virama) { i++; continue; }
-      if (next && signs[next]) { out += signs[next]; i++; continue; }
-      // Hindi drops the inherent vowel at the end of a word ("रमेश" = Ramesh),
-      // Malayalam keeps it ("സുമ" = Suma).
-      const atEnd = i === chars.length - 1;
-      if (!(dropFinalSchwa && atEnd)) out += 'a';
+      if (next === virama) { units.push({ c: consonants[c], v: '', joined: true }); i++; continue; }
+      if (next && signs[next]) { units.push({ c: consonants[c], v: signs[next] }); i++; continue; }
+      units.push({ c: consonants[c], v: 'a', schwa: true });
     } else if (vowels[c]) {
-      out += vowels[c];
+      units.push({ c: '', v: vowels[c] });
     } else if (chillu[c]) {
-      out += chillu[c];
+      units.push({ c: chillu[c], v: '' });
     } else if (c === 'ं') {
-      out += 'n';
+      units.push({ c: 'n', v: '' });
     } else if (c === 'ം') {
-      out += 'm';
+      units.push({ c: 'm', v: '' });
     } else if (/[a-z]/.test(c)) {
-      out += c;
+      units.push({ c, v: '' });
     }
   }
-  return out;
+
+  if (dropFinalSchwa) {
+    // Hindi does not pronounce every unwritten "a":
+    //  - at the end of a word:  रमेश = Ramesh  (but it stays after a conjunct: मिश्र = Mishra)
+    //  - between two syllables: इमरान = Imran, कमला = Kamla, रजनी = Rajni
+    const last = units[units.length - 1];
+    const afterConjunct = units.length > 1 && units[units.length - 2].joined;
+    if (last && last.schwa && !afterConjunct) last.v = '';
+    for (let i = 1; i < units.length - 1; i++) {
+      const u = units[i];
+      const prev = units[i - 1];
+      const nextUnit = units[i + 1];
+      if (u.schwa && u.v && prev.v && nextUnit.c && nextUnit.v) u.v = '';
+    }
+  }
+  // Malayalam keeps the final vowel ("സുമ" = Suma).
+  return units.map((u) => u.c + u.v).join('');
 }
 
 /** Rough romanisation of one word in any supported script. */
@@ -117,6 +130,15 @@ function latinName(name) {
   return normalizeText(name).split(' ').map(toLatin).filter(Boolean).join(' ');
 }
 
+/**
+ * How a name is written inside a reply. An English voice cannot read
+ * Devanagari, so in English replies "रमेश" becomes "Ramesh".
+ */
+function nameForReply(name, lang) {
+  if (lang !== 'en' || !/[\u0900-\u097f]/.test(name)) return name;
+  return latinName(name).split(' ').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+}
+
 function levenshtein(a, b) {
   if (a === b) return 0;
   const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -132,4 +154,4 @@ function levenshtein(a, b) {
   return prev[b.length];
 }
 
-module.exports = { toLatin, nameKey, latinName, levenshtein };
+module.exports = { toLatin, nameKey, latinName, nameForReply, levenshtein };

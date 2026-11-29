@@ -21,9 +21,9 @@ const DEMO_ENTRIES = [
   ['Ramesh', 'credit', 300, 'Ramesh ko 300 rupaye udhaar', 52],
   ['Sunita', 'credit', 120, 'Sunita ko 120 rupaye udhaar', 47],
   ['Ramesh', 'credit', 250, 'Ramesh ko 250 rupaye udhaar', 26],
-  ['Biju', 'credit', 200, 'Biju took 200 rupees on credit', 20],
+  ['Imran', 'credit', 200, 'Imran took 200 rupees on credit', 20],
   ['Ramesh', 'payment', 100, 'Ramesh ne 100 rupaye diye', 5],
-  ['Biju', 'payment', 200, 'Biju paid 200 rupees', 2],
+  ['Imran', 'payment', 200, 'Imran paid 200 rupees', 2],
 ];
 
 class Ledger {
