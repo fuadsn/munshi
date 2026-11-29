@@ -47,6 +47,7 @@ window.MUNSHI_I18N = {
     examples: [
       'रमेश को 200 रुपये उधार',
       'रमेश ने 100 रुपये दिए',
+      'रमेश ने पूरा पैसा दे दिया',
       'रमेश का कितना बाकी है',
       'कुल कितना उधार है',
       'पिछली एंट्री हटाओ',
@@ -99,6 +100,7 @@ window.MUNSHI_I18N = {
     examples: [
       'Ramesh took 200 rupees on credit',
       'Ramesh paid 100 rupees',
+      'Ramesh paid in full',
       'How much does Ramesh owe?',
       'What is the total outstanding?',
       'Undo the last entry',
