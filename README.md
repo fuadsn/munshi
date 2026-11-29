@@ -66,8 +66,9 @@ Things that make it work in a real shop:
   something that did not happen ("Ramesh ne paise nahi diye") writes nothing.
   Money that is still to come ("Ramesh has to give me 100", "रमेश ने 100 रुपये
   देने हैं") is written as a debt, never as a payment. A question ("Has Ramesh
-  paid in full?") is answered with the balance and never changes the book.
-  "Undo" removes the last entry.
+  paid in full?") is answered with the balance and never changes the book. A
+  question that names nobody ("How much does...", cut short) is asked back:
+  "Whose account do you want to see?". "Undo" removes the last entry.
 - **No microphone? Still usable.** Example sentences are one tap away and any
   sentence can be typed, so the flow can be checked on any device.
 
@@ -88,19 +89,27 @@ Things that make it work in a real shop:
     Firefox and Safari. The names already in the ledger are passed along as key
     terms so they are heard correctly. If Sarvam fails, Munshi says why and
     falls back to browser speech, then to typing.
-- **Fast replies.** Waiting is what makes a voice app feel broken, so with
-  server speech three things keep the gap between the last word and the answer
-  short:
-  - The recording ends by itself about 0.7 s after the last word.
+- **Fast replies, but never half a sentence.** Waiting is what makes a voice
+  app feel broken, and answering a sentence that was cut short is worse. With
+  server speech:
+  - The recording ends by itself about 0.8 s after the last word.
     `public/vad.js` decides when. It measures the room's noise and the
     speaker's own loudness instead of using a fixed threshold, so a fan or
-    traffic does not keep the microphone open, and a click is not mistaken for
-    a word.
-  - At the first 0.3 s pause the sentence so far is already on its way to the
-    speech service. If nothing more is said, that answer is used; if the
-    speaker carries on, it is thrown away and nothing is written. The wait for
-    the end of the sentence and the trip to the server overlap instead of
-    adding up.
+    traffic does not keep the microphone open.
+  - Closing the microphone too early is treated as the worse mistake. The tap
+    on the mic button, a click or a knock never starts or ends a sentence, and
+    after a very short sound (a "yes", but also a breath or an "um") the app
+    waits 1.3 s in case the real sentence is still to come.
+  - At the first clear pause the sentence so far is already on its way to the
+    speech service. If there is no sound at all after that, the answer is
+    used; if the speaker carries on, it is thrown away and nothing is written.
+    The wait for the end of the sentence and the trip to the server overlap
+    instead of adding up.
+  - A recording is only sent if speech was heard in it. Given an empty
+    recording and the customers' names to listen for, the speech service makes
+    up an answer: one of the names. So an answer that is nothing but a
+    customer's name is heard a second time without the name list, and counts
+    only if the same customer is heard both times.
   - Pressing the mic button wakes up the microphone and the server before the
     sentence starts. On a computer the microphone stays ready for 20 seconds
     after a sentence, so a follow-up answer is caught from its first syllable;
@@ -173,7 +182,8 @@ docker run --rm -v "$PWD":/app -w /app node:22-alpine node --test
 The tests cover the parser, the conversation engine (slot filling, undo,
 unknown names, paying in full), persistence, the HTTP API, the speech path
 against a local stand-in for the Sarvam API, and the end-of-speech detector
-(quiet rooms, steady noise, pauses in mid-sentence, clicks, quiet voices).
+(quiet rooms, steady noise, pauses in mid-sentence, taps, breaths, quiet
+voices).
 
 ## Known limits
 
@@ -185,8 +195,9 @@ against a local stand-in for the Sarvam API, and the end-of-speech detector
   to Sarvam. Munshi itself stores no audio.
 - A spoken sentence is limited to 12 seconds.
 - The end-of-speech detector is tuned on synthesised voices with added noise,
-  not yet on recordings from real shops. A pause longer than 0.7 s in the
-  middle of a sentence ends it; Munshi then asks for whatever is missing.
+  taps and breaths, not yet on recordings from real shops. A pause longer than
+  0.8 s in the middle of a sentence ends it; Munshi then asks for whatever is
+  missing. Tapping the mic again always ends the sentence at once.
 - Browsers only allow the microphone on `localhost` or over HTTPS.
 - Spoken replies need a Hindi or English voice on the device. Where one is
   missing the reply is shown as text instead of being read by the wrong voice.

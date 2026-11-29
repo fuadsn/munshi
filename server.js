@@ -27,6 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Ledger } = require('./src/store');
 const { handleUtterance } = require('./src/engine');
+const { parseUtterance } = require('./src/parser');
 const { reply, LANGS } = require('./src/replies');
 const speech = require('./src/speech');
 
@@ -49,6 +50,18 @@ const MIME = {
   '.png': 'image/png',
   '.webmanifest': 'application/manifest+json',
 };
+
+/**
+ * If the text is a customer's name and nothing else, that customer's name;
+ * otherwise null.
+ */
+function onlyACustomer(text, ledger) {
+  if (!text) return null;
+  const said = parseUtterance(text);
+  if (!said.name || said.intent || said.amount || said.yes || said.no) return null;
+  const account = ledger.resolve(said.name);
+  return account ? account.name : null;
+}
 
 /**
  * @param {Ledger|{ledger?: Ledger, stateless?: boolean, seedDemo?: boolean}} options
@@ -177,13 +190,23 @@ function createApp(options) {
         let heard;
         const sttStarted = Date.now();
         try {
-          heard = await speech.transcribe({
+          const recording = {
             audio: Buffer.from(typeof body.audio === 'string' ? body.audio : '', 'base64'),
             mime: typeof body.mime === 'string' ? body.mime : 'audio/webm',
             lang,
-            keyterms: body.sttHints === false ? [] : ledger.snapshot().customers.map((c) => c.name),
             mode: typeof body.sttMode === 'string' ? body.sttMode : undefined,
-          });
+          };
+          // The customers' names are passed along so that they are heard correctly.
+          heard = await speech.transcribe({ ...recording, keyterms: ledger.snapshot().customers.map((c) => c.name) });
+          // The price of that: given silence, a cough or a knock, the speech
+          // service sometimes answers with one of those names. So an answer
+          // that is nothing but a customer's name is heard again without the
+          // list, and counts only if the same customer is heard both times.
+          const named = onlyACustomer(heard.transcript, ledger);
+          if (named) {
+            const plain = await speech.transcribe({ ...recording, keyterms: [] });
+            if (onlyACustomer(plain.transcript, ledger) !== named) heard = { ...heard, transcript: '' };
+          }
         } catch (err) {
           if (!(err instanceof speech.SpeechError)) throw err;
           console.error(`[speech] ${err.reason}: ${err.message}`);
