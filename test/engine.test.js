@@ -603,3 +603,74 @@ test('with browser storage an early answer is complete and still writes nothing 
     delete process.env.SARVAM_API_URL;
   }
 });
+
+test('an answer that is only a customer name is heard again without the name hints', async () => {
+  // Given silence plus a list of names, the real service answers with one of the names.
+  let script = { hinted: 'Ramesh.', plain: '' };
+  const sarvam = await fakeSarvam((request) => ({
+    status: 200,
+    json: { request_id: 'r5', transcript: request.keyterms ? script.hinted : script.plain, language_code: 'en-IN' },
+  }));
+  process.env.SARVAM_API_KEY = 'test-key';
+  process.env.SARVAM_API_URL = sarvam.url;
+  const server = http.createServer(createApp({ stateless: true, seedDemo: true }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (url, body) => (await fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const audio = Buffer.from('x').toString('base64');
+  try {
+    const first = await post('/api/ledger', {});
+    const say = (lang) => post('/api/voice', { audio, lang, state: first.state });
+
+    // Silence: "Ramesh." with the hints, nothing without them. Nothing was said.
+    assert.equal((await say('en')).action, 'no_speech');
+    assert.equal(sarvam.seen.length, 2);
+    assert.ok(sarvam.seen[0].keyterms && !sarvam.seen[1].keyterms);
+
+    // The same in Hindi, where the service makes up a near-name and then a "yes".
+    script = { hinted: 'रमेस।', plain: 'हाँ।' };
+    assert.equal((await say('hi')).action, 'no_speech');
+
+    // Someone really said just "Ramesh": heard both times, so it is answered.
+    script = { hinted: 'Ramesh.', plain: 'Ramesh' };
+    const asked = await say('en');
+    assert.equal(asked.action, 'balance');
+    assert.equal(asked.reply, 'Ramesh owes 450 rupees.');
+
+    // A different customer the second time is not agreement.
+    script = { hinted: 'Ramesh.', plain: 'Sunita.' };
+    assert.equal((await say('en')).action, 'no_speech');
+
+    // A whole sentence is not checked twice.
+    sarvam.seen.length = 0;
+    script = { hinted: 'Ramesh paid 100 rupees', plain: 'never asked' };
+    assert.equal((await say('en')).action, 'payment');
+    assert.equal(sarvam.seen.length, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => sarvam.server.close(resolve));
+    delete process.env.SARVAM_API_KEY;
+    delete process.env.SARVAM_API_URL;
+  }
+});
+
+test('a question that names nobody is asked back, not answered with a guess', () => {
+  const ledger = Ledger.fromData(null, { seedDemo: true });
+  const entriesBefore = ledger.summary().entryCount;
+  // A sentence cut short after "How much does" used to get the shop's total, which names the biggest debtor.
+  for (const text of ['How much does', 'How much?', 'What is', 'What is the']) {
+    const cut = handleUtterance({ text, lang: 'en' }, ledger);
+    assert.equal(cut.action, 'ask', text);
+    assert.equal(cut.reply, 'Whose account do you want to see?');
+    assert.deepEqual(cut.pending, { ask: 'name', intent: 'BALANCE' });
+  }
+  const asked = handleUtterance({ text: 'How much does', lang: 'en' }, ledger);
+  assert.equal(handleUtterance({ text: 'Sunita', lang: 'en', pending: asked.pending }, ledger).reply, 'Sunita owes 120 rupees.');
+  assert.equal(handleUtterance({ text: 'the total', lang: 'en', pending: asked.pending }, ledger).action, 'total');
+  assert.equal(handleUtterance({ text: 'कितना', lang: 'hi' }, ledger).reply, 'किसका हिसाब देखना है?');
+  // Questions about everyone are still answered.
+  for (const [text, lang] of [['What is the total?', 'en'], ['How much is outstanding?', 'en'], ['कितना बाकी है', 'hi'], ['sabka kitna hua', 'hi']]) {
+    assert.equal(handleUtterance({ text, lang }, ledger).action, 'total', text);
+  }
+  assert.equal(ledger.summary().entryCount, entriesBefore);
+});
