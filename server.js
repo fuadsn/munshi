@@ -170,6 +170,7 @@ function createApp(options) {
         const ledger = ledgerFor(body);
         const lang = LANGS.includes(body.lang) ? body.lang : DEFAULT_LANG;
         let heard;
+        const sttStarted = Date.now();
         try {
           heard = await speech.transcribe({
             audio: Buffer.from(typeof body.audio === 'string' ? body.audio : '', 'base64'),
@@ -183,11 +184,13 @@ function createApp(options) {
           console.error(`[speech] ${err.reason}: ${err.message}`);
           return sendJson(res, 502, { ok: false, error: 'speech_failed', reason: err.reason, message: err.message });
         }
+        // How long speech recognition took and where this ran, to keep an eye on speed.
+        const timing = { sttMs: Date.now() - sttStarted, region: process.env.VERCEL_REGION || null };
         if (!heard.transcript) {
-          return sendJson(res, 200, withStorage(ledger, { ok: true, action: 'no_speech', heard: '', reply: '', pending: body.pending || null, ledger: ledger.snapshot() }));
+          return sendJson(res, 200, withStorage(ledger, { ok: true, action: 'no_speech', heard: '', reply: '', pending: body.pending || null, ledger: ledger.snapshot(), timing }));
         }
         const result = handleUtterance({ text: heard.transcript, lang, pending: body.pending }, ledger);
-        return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot() }));
+        return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot(), timing }));
       }
 
       if (pathname === '/api/undo' && req.method === 'POST') {
