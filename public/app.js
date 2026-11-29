@@ -380,19 +380,23 @@
   // Used when the server has a speech key. Works in every browser that can record.
   //
   // Speed is the point of this section. Three things keep the wait short:
-  //   1. The recording ends by itself about 0.7 s after the last word (vad.js
+  //   1. The recording ends by itself about 0.8 s after the last word (vad.js
   //      decides, and follows the room's noise instead of a fixed loudness).
-  //   2. At the first 0.3 s pause the sentence so far is already sent off. If
-  //      the speaker says nothing more, that answer is used, so the 0.7 s wait
+  //   2. At the first clear pause the sentence so far is already sent off. If
+  //      the speaker says nothing more, that answer is used, so the 0.8 s wait
   //      and the trip to the server overlap instead of adding up.
   //   3. The microphone and the server are woken up when the mic button is
   //      pressed, not when the sentence is ready.
+  // Being fast must never mean answering half a sentence: a recording is only
+  // sent if real speech was heard in it, and an early answer is only used if
+  // there was no sound at all after it.
 
   const VAD = window.MunshiVAD;
   const MIN_RECORDING_MS = 400;  // shorter than this is a slip of the finger
   const LEVEL_EVERY_MS = 30;     // how often the loudness is read
-  const SOUND_LEVEL = 0.006;     // average loudness that means "there was sound all along"
+  const SOUND_LEVEL = 0.006;     // loudness that means "there was some sound"
   const MAX_EARLY_SENDS = 3;     // per sentence, so a hesitant speaker does not flood the server
+  const MAX_AUTO_RETRIES = 1;    // times the mic reopens by itself after a noise was taken for speech
   const MIC_WARM_MS = 20000;     // on a computer, keep the mic ready this long for the next sentence
   const WARM_EVERY_MS = 20000;
   // On phones an open microphone changes how the spoken reply sounds, so there
@@ -483,9 +487,13 @@
   function stopRecording(byHand) {
     const rec = state.recorder;
     if (!rec || rec.media.state === 'inactive') return;
-    // A tap on the mic means "I am done": send it even if the loudness meter
-    // never fired (a quiet voice or a quiet microphone).
-    if (byHand && performance.now() - rec.startedAt > MIN_RECORDING_MS) rec.spoke = true;
+    // A tap on the mic means "I am done": send it even if no clear speech was
+    // found (a quiet voice or a quiet microphone), but not if there was
+    // nothing but silence. An empty recording gets a made-up answer from the
+    // speech service.
+    if (byHand && !rec.spoke && performance.now() - rec.startedAt > MIN_RECORDING_MS) {
+      rec.spoke = !rec.detector || rec.detector.state().loudest > SOUND_LEVEL;
+    }
     rec.media.stop();
   }
 
@@ -535,6 +543,7 @@
     }
     if (mic.context.state === 'suspended') mic.context.resume().catch(() => {});
     const detector = VAD.createEndpointer();
+    rec.detector = detector;
     const tick = () => {
       if (rec.media.state === 'inactive') return;
       const now = performance.now();
@@ -554,7 +563,7 @@
       for (const event of events) {
         if (event === 'start') rec.spoke = true;
         if (event === 'start' || event === 'resume') rec.spokeUntil = null;
-        if (event === 'early') { rec.spokeUntil = now - VAD.DEFAULTS.earlyMs; requestEarly(rec); }
+        if (event === 'early') { rec.spokeUntil = detector.state().lastLoud; requestEarly(rec); }
         // They carried on, or there was a faint sound after the pause: what
         // was sent early may be missing the end of the sentence.
         if (event === 'resume' || event === 'murmur') dropEarly(rec);
@@ -570,9 +579,13 @@
     tick();
   }
 
-  async function startRecording() {
+  let autoRetries = 0;
+
+  /** @param {boolean} [again] true when the app reopens the mic by itself after a false start */
+  async function startRecording(again) {
     if (state.listening) { stopRecording(true); return; }
     if (state.busy || state.opening) return;
+    if (again !== true) autoRetries = 0;
     if (synth) synth.cancel();
     showNotice('');
     warmServer();
@@ -608,6 +621,7 @@
       cancelled: false,
       timer: null,
       startedAt: performance.now(),
+      detector: null,        // the end-of-speech detector, while there is a loudness meter
       spokeUntil: null,      // when the last word ended, to measure how long the answer took
       early: null,           // the request sent at the first pause, if still good
       earlySends: 0,
@@ -665,13 +679,18 @@
     state.lastSource = 'voice';
     renderMic();
     lastVoiceCall = performance.now();
+    let reopen = false;
     try {
       let result = null;
       let usedEarly = false;
       // The early answer counts only if nothing changed while it was on its way.
       if (early && early.rev === state.rev && early.lang === state.lang) {
         const { data } = await early.outcome;
-        if (data && data.action !== 'no_speech') {
+        if (data && data.action === 'no_speech') {
+          // Nothing was said, and there was no sound after this was sent, so
+          // the whole recording holds nothing more. (Nothing to keep either.)
+          result = data;
+        } else if (data) {
           usedEarly = true;
           // A server that keeps the ledger itself only listened: now it writes.
           result = data.dryRun
@@ -687,7 +706,12 @@
           audio: await blobToBase64(blob), mime: blob.type, lang: state.lang, pending: state.pending,
         });
       }
-      if (result.action === 'no_speech') { showNotice(t('micNoSpeech')); return; }
+      if (result.action === 'no_speech') {
+        // A cough or a rustle was taken for the start of a sentence. Listen
+        // again, once, instead of making them tap a second time.
+        if (autoRetries < MAX_AUTO_RETRIES) { autoRetries += 1; reopen = true; } else showNotice(t('micNoSpeech'));
+        return;
+      }
       applyResult(result, 'voice');
       if (spokeUntil !== null) {
         // For anyone tuning the speed: last word to answer on screen.
@@ -709,6 +733,7 @@
       state.busy = false;
       renderMic();
     }
+    if (reopen) startRecording(true);
   }
 
   // The mic button: record for the server, or use the browser's speech engine.
