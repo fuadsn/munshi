@@ -24,7 +24,8 @@ Built for **Build for Bharat, Round 2**. Theme: **Livelihoods and small business
 docker compose up
 ```
 
-Then open **http://localhost:3000** in Chrome or Edge.
+Then open **http://localhost:3000** in Chrome or Edge. Pick **हिंदी / Hinglish**
+for Hindi or mixed Hindi-English speech, and **English** for English.
 
 That is the whole setup. There is no `.env` file to create and **no API key is
 needed**. The first start loads a few sample customers so the screen is not
@@ -52,6 +53,12 @@ Things that make it work in a real shop:
 - **One customer across languages and scripts.** "Ramesh" and "रमेश" are the
   same account, and an English reply spells a Hindi-script name in Latin
   letters so the English voice can read it.
+- **No duplicate accounts from misheard names.** Speech recognition sometimes
+  glues a stray word onto a name ("Ramesh made…"). A spoken name is matched
+  against the accounts that already exist first, so that entry goes to Ramesh.
+  If a name is one letter away from an existing one ("Remesh"), Munshi asks
+  "did you mean Ramesh?" and takes yes or no instead of guessing. Say "naya
+  khata Ramesh Kumar" to open a separate account on purpose.
 - **Spoken numbers.** "ढाई सौ", "साढ़े तीन हज़ार", "fifteen hundred" and
   "two hundred and fifty", as well as plain digits.
 - **Safe with money.** Every entry is read back. A payment from a name that is
