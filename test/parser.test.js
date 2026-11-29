@@ -103,6 +103,44 @@ test('everyday phrasings a shopkeeper might use instead', () => {
   ]);
 });
 
+test('money that is still to come is a debt, never a payment', () => {
+  check([
+    // English: obligation and future
+    ['Ramesh has to give me uh 100 rupees', CREDIT, 'Ramesh', 100],
+    ['Ramesh has to pay 100 rupees', CREDIT, 'Ramesh', 100],
+    ['Ramesh needs to pay me 100', CREDIT, 'Ramesh', 100],
+    ['Ramesh will pay 100 rupees tomorrow', CREDIT, 'Ramesh', 100],
+    ['Ramesh should give me 100 rupees', CREDIT, 'Ramesh', 100],
+    ['I have to collect 100 rupees from Ramesh', CREDIT, 'Ramesh', 100],
+    // Hindi: "dene hain", "lene hain", "dega"
+    ['रमेश को मुझे 100 रुपये देने हैं', CREDIT, 'रमेश', 100],
+    ['रमेश ने मुझे ₹100 देने हैं', CREDIT, 'रमेश', 100],
+    ['रमेश से 100 रुपये लेने हैं', CREDIT, 'रमेश', 100],
+    ['रमेश कल 100 रुपये देगा', CREDIT, 'रमेश', 100],
+    ['Ramesh ko mujhe 100 rupaye dene hain', CREDIT, 'Ramesh', 100],
+    ['Ramesh ko 100 rupaye dene baaki hain', CREDIT, 'Ramesh', 100],
+    // When it is the shopkeeper who owes, nothing is assumed: the app will ask.
+    ['I have to give Ramesh 100 rupees', null, 'Ramesh', 100],
+    ['मुझे रमेश को 100 रुपये देने हैं', null, 'रमेश', 100],
+    // With no amount it is a question about the balance, not a payment.
+    ['Ramesh has to pay', BALANCE, 'Ramesh', null],
+    ['Sunita has to pay in full', BALANCE, 'Sunita', null],
+  ]);
+});
+
+test('a payment that has actually happened is still a payment', () => {
+  check([
+    ['Ramesh gave me 100 rupees', PAYMENT, 'Ramesh', 100],
+    ['Ramesh has given 100 rupees', PAYMENT, 'Ramesh', 100],
+    ['रमेश ने 100 रुपये दे दिए', PAYMENT, 'रमेश', 100],
+    ['रमेश 100 रुपये दे गया', PAYMENT, 'रमेश', 100],
+    ['Ramesh paid 100 and will pay the rest later', PAYMENT, 'Ramesh', 100],
+    ['uh Ramesh paid um 100 rupees', PAYMENT, 'Ramesh', 100],
+    // A bare "give" with no tense is not enough to write money as received.
+    ['Ramesh give 100 rupees', null, 'Ramesh', 100],
+  ]);
+});
+
 test('paid-in-full and negation are flagged for the engine', () => {
   const full = parseUtterance('Sunita ne poora paisa de diya');
   assert.equal(full.intent, PAYMENT);
