@@ -231,7 +231,12 @@ function parseUtterance(text, opts = {}) {
     if (has(L.UNDO)) intent = INTENTS.UNDO;
     else if (has(L.HELP) || HELP_PHRASES.some((p) => sentence.includes(p))) intent = INTENTS.HELP;
     else if (paidInFull) { intent = INTENTS.PAYMENT; full = true; }
-    else if (has(L.QUESTION) || has(L.BALANCE) || has(L.TOTAL)) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
+    else if (has(L.QUESTION) || has(L.BALANCE) || has(L.TOTAL)) {
+      // "How much does" with nothing after it is a sentence that was cut
+      // short, not a question about everyone: with no name and no word about
+      // balances or totals, the app asks whose account is meant.
+      intent = name || !(has(L.BALANCE) || has(L.TOTAL)) ? INTENTS.BALANCE : INTENTS.TOTAL;
+    }
     // "Ramesh has to pay" with no amount: answer with what he owes.
     else if (later) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
     else if (has(L.PAY_STRONG)) intent = INTENTS.PAYMENT;

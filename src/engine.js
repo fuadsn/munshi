@@ -28,7 +28,7 @@ function cleanPending(pending) {
   const out = {};
   const text = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : null);
   if (['name', 'amount', 'type', 'confirm'].includes(pending.ask)) out.ask = pending.ask;
-  const allowed = out.ask === 'confirm' ? CONFIRMABLE : ENTRY_INTENTS;
+  const allowed = out.ask === 'confirm' || out.ask === 'name' ? CONFIRMABLE : ENTRY_INTENTS;
   if (allowed.has(pending.intent)) out.intent = pending.intent;
   if (text(pending.name)) out.name = text(pending.name);
   if (text(pending.spoken)) out.spoken = text(pending.spoken);
@@ -165,6 +165,8 @@ function handleUtterance(input, ledger) {
     if (nearMiss) return askWhichAccount(INTENTS.BALANCE);
     // "sabka milakar kitna": a question about everyone, with a stray word in it.
     if (frame.asksTotal) return total();
+    // "How much does": a question with nobody in it. Ask, do not guess.
+    if (!name) return done('ask', 'askWhose', {}, { heard, pending: { intent: INTENTS.BALANCE, ask: 'name' } });
     // Words we do not know that match no customer are noise, not a name.
     return intent ? notFound() : done('unknown', 'unknown', {}, { heard });
   }
