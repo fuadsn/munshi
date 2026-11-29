@@ -27,7 +27,8 @@ const INTENTS = Object.freeze({
 const KEYWORD_CLASSES = [
   L.CURRENCY, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE,
-  L.NEGATION, L.STOPWORDS,
+  L.NEGATION, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
+  L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS,
 ];
 
 // Whole-sentence ways of asking for help that share words with other intents.
@@ -142,6 +143,34 @@ function findName(tokens, amount) {
 }
 
 /**
+ * Is the sentence about money that is still to come?
+ *   "Ramesh has to give me 100 rupees", "Ramesh will pay tomorrow",
+ *   "रमेश ने 100 रुपये देने हैं", "रमेश से 100 रुपये लेने हैं", "रमेश कल देगा"
+ * Returns null, or which way the verb points: 'give' or 'receive'.
+ */
+function moneyStillToCome(tokens) {
+  const has = (cls) => tokens.some((t) => L.matches(cls, t));
+  if (has(L.PAID_ALREADY)) return null;   // "Ramesh paid 100 and will pay the rest later"
+
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    const followedByAux = L.matches(L.HINDI_AUX, tokens[i + 1]) || L.matches(L.HINDI_AUX, tokens[i + 2]);
+    if (L.matches(L.HINDI_TO_RECEIVE, t) && followedByAux) return 'receive';
+    if (L.matches(L.HINDI_WILL_RECEIVE, t)) return 'receive';
+    // "likh dena" is a request; "dene hain" is an obligation.
+    if (L.matches(L.HINDI_TO_GIVE, t) && followedByAux) return 'give';
+    if (L.matches(L.HINDI_WILL_GIVE, t)) return 'give';
+  }
+
+  const english = tokens.some((t, i) =>
+    L.matches(L.LATER_WORD, t) || (L.matches(L.LATER_BEFORE_TO, t) && tokens[i + 1] === 'to'));
+  if (!english) return null;
+  if (has(L.RECEIVE) || has(L.TAKE)) return 'receive';
+  if (has(L.PAY_STRONG) || has(L.GIVE)) return 'give';
+  return null;
+}
+
+/**
  * @param {string} text  what the speech recogniser heard
  * @param {{expectAmount?: boolean}} [opts]  set when the app has just asked "how much?"
  */
@@ -162,18 +191,36 @@ function parseUtterance(text, opts = {}) {
   let full = false;
   const sentence = tokens.join(' ');
 
+  // Money that is still to come ("has to give", "will pay", "देने हैं") is a
+  // debt. It must never be written down as money received.
+  const later = has(L.CREDIT_STRONG) ? null : moneyStillToCome(tokens);
+  const speakerAt = indexOf(L.FIRST_PERSON);
+  const speakerFirst = speakerAt !== -1 && found && speakerAt < found.start;
+  const fromSpeaker = tokens.some((t, i) =>
+    t === 'mujhse' || t === 'मुझसे' || (t === 'from' && L.matches(L.FIRST_PERSON, tokens[i + 1])));
+  // "Ramesh has to give me 100" -> Ramesh owes.  "I have to give Ramesh 100" -> he does not.
+  const customerOwes = later === 'receive'
+    ? role !== 'recipient' && !fromSpeaker
+    : later === 'give' && !speakerFirst;
+
   if (!amount) {
     // "Sunita ne poora paisa de diya" / "Sunita cleared her account":
     // a payment of whatever is due, with no amount spoken.
-    const paidInFull = name && (has(L.SETTLE) ||
+    const paidInFull = name && !later && (has(L.SETTLE) ||
       (has(L.FULL) && (has(L.PAY_STRONG) || (has(L.GIVE) && role !== 'recipient'))));
 
     if (has(L.UNDO)) intent = INTENTS.UNDO;
     else if (has(L.HELP) || HELP_PHRASES.some((p) => sentence.includes(p))) intent = INTENTS.HELP;
     else if (paidInFull) { intent = INTENTS.PAYMENT; full = true; }
     else if (has(L.QUESTION) || has(L.BALANCE) || has(L.TOTAL)) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
+    // "Ramesh has to pay" with no amount: answer with what he owes.
+    else if (later) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
     else if (has(L.PAY_STRONG)) intent = INTENTS.PAYMENT;
     else if (has(L.CREDIT_STRONG)) intent = INTENTS.CREDIT;
+  } else if (later) {
+    // If it is the shopkeeper who owes ("I have to give Ramesh 100"), do not
+    // guess: intent stays empty and the app asks.
+    intent = customerOwes ? INTENTS.CREDIT : null;
   } else if (has(L.PAY_STRONG)) {
     intent = INTENTS.PAYMENT;
   } else if (has(L.CREDIT_STRONG)) {
@@ -184,9 +231,12 @@ function parseUtterance(text, opts = {}) {
   } else if (has(L.GIVE)) {
     // "Ramesh ko 200 diye" (gave to Ramesh) is credit,
     // "Ramesh ne 200 diye" / "Ramesh gave 200" is a payment.
+    // Only a finished "gave" counts as a payment; a bare "give" or "de" does not.
     const verbAt = indexOf(L.GIVE);
     const nameBeforeVerb = found && found.end < verbAt;
+    const done = has(L.GIVE_DONE) || tokens.some((t, i) => L.matches(L.GIVE, t) && L.matches(L.DONE_AFTER_STEM, tokens[i + 1]));
     if (role === 'recipient') intent = INTENTS.CREDIT;
+    else if (!done) intent = null;
     else if (role === 'agent' || role === 'source' || nameBeforeVerb) intent = INTENTS.PAYMENT;
     else intent = INTENTS.CREDIT;
   } else if (has(L.CREDIT_WEAK) || has(L.BALANCE)) {

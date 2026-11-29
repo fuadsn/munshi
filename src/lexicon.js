@@ -71,8 +71,40 @@ const CREDIT_STRONG = wordClass(
 
 // "gave" is a payment or a credit depending on who gave to whom.
 const GIVE = wordClass(
-  'diya diye diyaa di de dee gave give given दिया दिए दिये दी दे',
+  'diya diye diyaa di de dee gave give gives giving given दिया दिए दिये दी दे',
   ['കൊടുത്ത'],
+);
+// Only these say the giving has already happened. A bare "give" or "de" may be
+// a request, a promise or an obligation, so it is never read as money received.
+const GIVE_DONE = wordClass('diya diye diyaa di gave given दिया दिए दिये दी', ['കൊടുത്ത']);
+const DONE_AFTER_STEM = wordClass('gaya gayi gaye chuka chuki chuke गया गई गयी गए चुका चुकी चुके');
+
+// ---- money that is still to come: "Ramesh has to give me 100", "रमेश ने 100 रुपये देने हैं" ----
+// These describe a debt, not a payment, however much they talk about paying.
+const LATER_WORD = wordClass('should must will shall gonna gotta ll');
+const LATER_BEFORE_TO = wordClass('has have had needs need got supposed going yet still ought');
+const HINDI_TO_GIVE = wordClass(
+  'dena dene deni chukana chukane lautana lautane bharna bharne ' +
+  'देना देने देनी चुकाना चुकाने लौटाना लौटाने भरना भरने',
+);
+const HINDI_TO_RECEIVE = wordClass('lena lene leni aana aane milna milne लेना लेने लेनी आना आने मिलना मिलने');
+const HINDI_AUX = wordClass(
+  'hai hain he hein hoga honge padega padenge baaki baki tha thi है हैं होगा होंगे पड़ेगा पड़ेंगे बाकी था थे थी',
+);
+const HINDI_WILL_GIVE = wordClass(
+  'dega degi denge dengi karega karegi karenge chukayega chukaega lautayega lautaega bharega ' +
+  'देगा देगी देंगे देंगी करेगा करेगी करेंगे चुकाएगा चुकाएगी लौटाएगा लौटाएगी भरेगा',
+);
+const HINDI_WILL_RECEIVE = wordClass('milega milenge aayega aayenge मिलेगा मिलेंगे आएगा आएंगे');
+const RECEIVE = wordClass('take collect get receive recover');
+// A payment that is stated as finished outranks any "will" or "has to" in the same sentence.
+const PAID_ALREADY = wordClass(
+  'paid gave given received returned repaid settled deposited cleared ' +
+  'diya diye di mila mile mili chukaya chukaye lautaya lautaye ' +
+  'दिया दिए दिये दी मिला मिले मिली चुकाया चुकाए लौटाया लौटाए',
+);
+const FIRST_PERSON = wordClass(
+  'i me we us mujhe mujhko mujhse hume humein hamein hamko humko main mai hum मुझे मुझको मुझसे हमें हमको मैं हम',
 );
 
 // "took" is a credit, unless it is "took from <customer>".
@@ -118,19 +150,22 @@ const STOPWORDS = wordClass(
   'today yesterday now just again last previous latest recent tell show say much many money amount cash ' +
   'towards against as new customer shop okay ok hey hello hi back up down out off them will can could should ' +
   'would there here yes no not so then also too only still name named called one mr mrs sir madam some ' +
-  'whom which maximum max least t m d ll ve re ' +
+  'whom which maximum max least t m d ll ve re tomorrow later soon ' +
+  'uh um umm uhh uhm er erm hmm hm ah oh like well actually basically ' +
   // Hindi, romanised
   'ko ne ka ki ke se mein me main par pe hai hain tha thi ho hoga hua hui kar karo karna kardo kiya kiye ' +
   'dijiye dena batao bata bataiye dikhao dikha aaj kal abhi phir aur bhi ye yeh wo woh is us iska uska unka ' +
   'inka mera meri mere hamara apna saaman saman samaan maal paisa paise khate khaate pichla pichhla pichli ' +
   'aakhri aakhiri wala wali wale gaya gayi gaye raha rahi tak ab haan nahi nahin ji zara jara naam rakh ' +
   'rakho ek do upar baar toh to hi na zyada jyada jyaada zyaada kis kaunsa bhai bhaiya sahab saab saheb ' +
+  'yaar arre arey achha accha acha matlab bas parso baad mujhe mujhko mujhse hume humein hamein hamko humko mai hum ' +
   // Hindi, Devanagari
   'को ने का की के से में मे मैं पर पे है हैं था थी थे हो होगा हुआ हुई कर करो करना करदो किया किए ' +
   'दीजिए देना बताओ बता बताइए दिखाओ दिखा आज कल अभी फिर और भी ये यह वो वह इस उस इसका उसका उनका इनका ' +
   'मेरा मेरी मेरे हमारा अपना सामान माल पैसा पैसे खाते खाता अकाउंट एंट्री पिछला पिछली आखिरी आख़िरी ' +
   'वाला वाली वाले गया गई गयी गए रहा रही तक अब हां नहीं जी ज़रा नाम रख रखो एक दो ऊपर बार तो ही ना ' +
   'ज़्यादा किस कौनसा भाई भैया साहब साब मैडम लास्ट प्लीज ओके ' +
+  'अरे अच्छा मतलब बस यार उम्म हम्म परसों बाद मुझे मुझको मुझसे हमें हमको हम ' +
   // Malayalam (exact forms)
   'നിന്ന് നിന്നും ആണ് ആണോ ഉണ്ട് ഉണ്ടോ ഇന്ന് ഇന്നലെ ഇപ്പോൾ പണം പൈസ ഈ ആ ഒരു ഞാൻ എന്റെ എനിക്ക് ' +
   'വീണ്ടും കൂടി ആയി എന്ന പേരിൽ അവസാന',
@@ -140,5 +175,7 @@ const STOPWORDS = wordClass(
 
 module.exports = {
   matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, PAY_STRONG, CREDIT_STRONG,
-  GIVE, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, NEGATION, MARKERS, STOPWORDS,
+  GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, NEGATION,
+  LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,
+  HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, FIRST_PERSON, MARKERS, STOPWORDS,
 };
