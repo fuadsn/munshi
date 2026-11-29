@@ -7,6 +7,8 @@
  *   GET  /                 the app
  *   GET  /api/ledger       customers, balances, recent entries
  *   POST /api/utterance    { text, alternatives?, lang, pending? } -> spoken reply
+ *   POST /api/voice        { audio (base64), mime, lang, pending? } -> same, after
+ *                          server-side speech recognition (needs SARVAM_API_KEY)
  *   POST /api/undo         remove the last entry
  *   POST /api/reset        { confirm: true } -> empty the book
  *   GET  /healthz          liveness probe
@@ -24,6 +26,7 @@ const path = require('node:path');
 const { Ledger } = require('./src/store');
 const { handleUtterance } = require('./src/engine');
 const { reply, LANGS } = require('./src/replies');
+const speech = require('./src/speech');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -32,7 +35,7 @@ const SHOP_NAME = (process.env.SHOP_NAME || 'My Shop').slice(0, 60);
 const DEFAULT_LANG = LANGS.includes(process.env.DEFAULT_LANG) ? process.env.DEFAULT_LANG : 'hi';
 const SEED_DEMO_DATA = process.env.SEED_DEMO_DATA !== 'false';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -125,7 +128,12 @@ function createApp(options) {
   };
 
   const ledgerPayload = (ledger) => withStorage(ledger, {
-    ok: true, shopName: SHOP_NAME, defaultLang: DEFAULT_LANG, ...ledger.snapshot(),
+    ok: true,
+    shopName: SHOP_NAME,
+    defaultLang: DEFAULT_LANG,
+    // Tells the page whether to record for the server or use the browser's own speech engine.
+    speech: { server: speech.isConfigured() },
+    ...ledger.snapshot(),
   });
 
   return async function app(req, res) {
@@ -151,6 +159,33 @@ function createApp(options) {
         const body = await readJson(req);
         const ledger = ledgerFor(body);
         const result = handleUtterance(body, ledger);
+        return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot() }));
+      }
+
+      if (pathname === '/api/voice' && req.method === 'POST') {
+        if (!speech.isConfigured()) {
+          return sendJson(res, 503, { ok: false, error: 'speech_failed', reason: 'key_not_set', message: 'Server speech: key not set' });
+        }
+        const body = await readJson(req);
+        const ledger = ledgerFor(body);
+        const lang = LANGS.includes(body.lang) ? body.lang : DEFAULT_LANG;
+        let heard;
+        try {
+          heard = await speech.transcribe({
+            audio: Buffer.from(typeof body.audio === 'string' ? body.audio : '', 'base64'),
+            mime: typeof body.mime === 'string' ? body.mime : 'audio/webm',
+            lang,
+            keyterms: ledger.snapshot().customers.map((c) => c.name),
+          });
+        } catch (err) {
+          if (!(err instanceof speech.SpeechError)) throw err;
+          console.error(`[speech] ${err.reason}: ${err.message}`);
+          return sendJson(res, 502, { ok: false, error: 'speech_failed', reason: err.reason, message: err.message });
+        }
+        if (!heard.transcript) {
+          return sendJson(res, 200, withStorage(ledger, { ok: true, action: 'no_speech', heard: '', reply: '', pending: body.pending || null, ledger: ledger.snapshot() }));
+        }
+        const result = handleUtterance({ text: heard.transcript, lang, pending: body.pending }, ledger);
         return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot() }));
       }
 
@@ -192,6 +227,9 @@ function start() {
   server.listen(PORT, HOST, () => {
     console.log(`Munshi is running at http://localhost:${PORT}`);
     console.log(`Shop: ${SHOP_NAME} | default language: ${DEFAULT_LANG} | data: ${DATA_DIR}`);
+    console.log(speech.isConfigured()
+      ? 'Speech: Sarvam (server-side), so the mic works in any browser'
+      : 'Speech: browser (Chrome or Edge). Server speech: key not set');
   });
   const shutdown = () => server.close(() => process.exit(0));
   process.on('SIGTERM', shutdown);
