@@ -181,7 +181,7 @@ function createApp(options) {
             audio: Buffer.from(typeof body.audio === 'string' ? body.audio : '', 'base64'),
             mime: typeof body.mime === 'string' ? body.mime : 'audio/webm',
             lang,
-            keyterms: ledger.snapshot().customers.map((c) => c.name),
+            keyterms: body.sttHints === false ? [] : ledger.snapshot().customers.map((c) => c.name),
             mode: typeof body.sttMode === 'string' ? body.sttMode : undefined,
           });
         } catch (err) {
