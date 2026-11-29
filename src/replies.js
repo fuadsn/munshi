@@ -51,7 +51,7 @@ const TEMPLATES = {
     badAmount: () => 'यह रकम सही नहीं लग रही। रकम दोबारा बोलिए।',
     negated: () => 'मैंने कुछ नहीं लिखा। जो हुआ वह बोलिए, जैसे: रमेश ने 100 रुपये दिए।',
     unknown: () => 'समझ नहीं आया। ऐसे बोलिए: रमेश को 200 रुपये उधार।',
-    help: () => 'आप बोल सकते हैं: रमेश को 200 रुपये उधार। रमेश ने 100 रुपये दिए। रमेश का कितना बाकी है। या, पिछली एंट्री हटाओ।',
+    help: () => 'आप बोल सकते हैं: रमेश को 200 रुपये उधार। रमेश ने 100 रुपये दिए। रमेश ने पूरा पैसा दे दिया। रमेश का कितना बाकी है। या, पिछली एंट्री हटाओ।',
   },
   en: {
     credit: ({ name, amount, balance, isNew }) =>
@@ -78,7 +78,7 @@ const TEMPLATES = {
     badAmount: () => 'That amount does not look right. Please say the amount again.',
     negated: () => 'I did not write anything. Tell me what did happen, for example: Ramesh paid 100 rupees.',
     unknown: () => 'Sorry, I did not get that. Try: Ramesh took 200 rupees on credit.',
-    help: () => 'You can say: Ramesh took 200 rupees on credit. Ramesh paid 100 rupees. How much does Ramesh owe? Or, undo the last entry.',
+    help: () => 'You can say: Ramesh took 200 rupees on credit. Ramesh paid 100 rupees. Ramesh paid in full. How much does Ramesh owe? Or, undo the last entry.',
   },
 };
 

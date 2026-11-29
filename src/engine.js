@@ -122,7 +122,7 @@ function handleUtterance(input, ledger) {
   };
 
   // A bare name ("Ramesh") is read as "what is Ramesh's balance?".
-  if (intent === INTENTS.BALANCE || (!intent && name && !amount)) {
+  if (intent === INTENTS.BALANCE || (!intent && name && (!amount || frame.isQuestion))) {
     const { customer, missing } = lookup();
     // Words we do not know that also match no customer are noise, not a name.
     if (missing && !intent && !ledger.suggest(name)) return done('unknown', 'unknown', {}, { heard });

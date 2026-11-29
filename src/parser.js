@@ -27,9 +27,12 @@ const INTENTS = Object.freeze({
 const KEYWORD_CLASSES = [
   L.CURRENCY, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE,
-  L.NEGATION, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
+  L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
   L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS,
 ];
+
+// Ways of saying "paid everything" that no single word carries.
+const SETTLE_PHRASES = ['paid off', 'paid up', 'pay off', 'pays off', 'no dues', 'nothing due', 'nothing left', 'nothing pending'];
 
 // Whole-sentence ways of asking for help that share words with other intents.
 const HELP_PHRASES = [
@@ -176,6 +179,10 @@ function moneyStillToCome(tokens) {
  */
 function parseUtterance(text, opts = {}) {
   const tokens = tokenize(text);
+  // "Has Ramesh paid in full?" asks about the book. It must not change it.
+  const endsAsQuestion = /[?？]\s*["'”’)]*\s*$/.test(String(text || ''));
+  const isQuestion = L.matches(L.QUESTION_START, tokens[0]) ||
+    (endsAsQuestion && !L.matches(L.REQUEST_START, tokens[0]));
   const has = (cls) => tokens.some((t) => L.matches(cls, t));
   const indexOf = (cls) => tokens.findIndex((t) => L.matches(cls, t));
 
@@ -206,8 +213,12 @@ function parseUtterance(text, opts = {}) {
   if (!amount) {
     // "Sunita ne poora paisa de diya" / "Sunita cleared her account":
     // a payment of whatever is due, with no amount spoken.
-    const paidInFull = name && !later && (has(L.SETTLE) ||
-      (has(L.FULL) && (has(L.PAY_STRONG) || (has(L.GIVE) && role !== 'recipient'))));
+    const gaveAlready = has(L.GIVE_DONE) ||
+      tokens.some((t, i) => L.matches(L.GIVE, t) && L.matches(L.DONE_AFTER_STEM, tokens[i + 1]));
+    const settleWord = tokens.some((t, i) => L.matches(L.SETTLE, t) && !L.matches(L.STATE_AFTER_SETTLE, tokens[i + 1])) ||
+      SETTLE_PHRASES.some((p) => sentence.includes(p));
+    const paidInFull = name && !later && !isQuestion && !has(L.QUESTION) && (settleWord ||
+      (has(L.FULL) && (has(L.PAY_STRONG) || (gaveAlready && role !== 'recipient'))));
 
     if (has(L.UNDO)) intent = INTENTS.UNDO;
     else if (has(L.HELP) || HELP_PHRASES.some((p) => sentence.includes(p))) intent = INTENTS.HELP;
@@ -243,12 +254,19 @@ function parseUtterance(text, opts = {}) {
     intent = INTENTS.CREDIT;
   }
 
+  // A question gets an answer (the balance or the total), never an entry or an undo.
+  if (isQuestion && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || intent === INTENTS.UNDO)) {
+    intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
+    full = false;
+  }
+
   return {
     intent,
     name,
     amount: amount ? Math.round(amount.value * 100) / 100 : null,
     full,
     negated: has(L.NEGATION),
+    isQuestion,
     tokens,
   };
 }

@@ -124,8 +124,17 @@ const CREDIT_WEAK = wordClass(
 const HELP = wordClass('help madad मदद हेल्प', ['സഹായ']);
 
 // "Sunita ne poora paisa de diya": pay off whatever is due, no amount spoken.
-const FULL = wordClass('poora pura poore puri saara sara saare full fully entire everything complete पूरा पूरे पूरी सारा सारे');
-const SETTLE = wordClass('chukta settled settle cleared clear चुकता');
+const FULL = wordClass(
+  'poora pura poore puri poori saara sara saare saari sab sabhi full fully entire everything complete all whole ' +
+  'पूरा पूरे पूरी सारा सारे सारी सब सभी',
+);
+const SETTLE = wordClass('chukta settled settle cleared clear khatam khatm barabar चुकता खत्म बराबर क्लियर');
+// "clear hai" describes the account; it is not an instruction to settle it.
+const STATE_AFTER_SETTLE = wordClass('hai hain he है हैं');
+// A question about the book must never change the book.
+const QUESTION_START = wordClass('is are was were did does has kya क्या');
+// ...but "Can you add 200 to Ramesh?" is a request, whatever its punctuation.
+const REQUEST_START = wordClass('can could would will please kindly');
 
 // "Ramesh ne paise nahi diye": something did NOT happen, so nothing is written.
 const NEGATION = wordClass('nahi nahin not never didn hasn doesn wasn don mat नहीं मत');
@@ -175,7 +184,8 @@ const STOPWORDS = wordClass(
 
 module.exports = {
   matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, PAY_STRONG, CREDIT_STRONG,
-  GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, NEGATION,
+  GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, STATE_AFTER_SETTLE,
+  QUESTION_START, REQUEST_START, NEGATION,
   LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,
   HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, FIRST_PERSON, MARKERS, STOPWORDS,
 };
