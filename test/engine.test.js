@@ -140,6 +140,49 @@ test('"paid everything" settles whatever is due without an amount', () => {
   assert.equal(ledger.summary().entryCount, 3);
 });
 
+test('"Ramesh paid in full" clears the whole account, in many phrasings', () => {
+  const phrasings = [
+    ['Oh, Ramesh paid in full', 'en'], ['Ramesh paid all', 'en'], ['Ramesh paid off his credit', 'en'],
+    ['Ramesh paid up', 'en'], ['Ramesh has no dues now', 'en'], ['Ramesh cleared everything', 'en'],
+    ['रमेश ने पूरा पैसा दे दिया।', 'hi'], ['रमेश ने सब दे दिया', 'hi'], ['रमेश का हिसाब बराबर हो गया', 'hi'],
+    ['रमेश का उधार खत्म', 'hi'], ['Ramesh ne sab chuka diya', 'hi'], ['Ramesh ka hisaab clear kar do', 'hi'],
+  ];
+  for (const [text, lang] of phrasings) {
+    const { ledger, say } = conversation();
+    say('Ramesh ko 300 udhaar');
+    say('Ramesh ko 150 udhaar');
+    say('Sunita ko 120 udhaar');
+    const result = say(text, lang);
+    assert.equal(result.action, 'payment', text);
+    assert.equal(result.entry.amount, 450, text);
+    assert.equal(ledger.balanceOf('Ramesh'), 0, text);
+    assert.equal(ledger.balanceOf('Sunita'), 120, `${text}: other accounts are untouched`);
+  }
+});
+
+test('a question about the book never changes the book', () => {
+  const questions = [
+    ['Has Ramesh paid in full?', 'en'], ['Is Ramesh account settled?', 'en'], ['Did Ramesh pay 100 rupees?', 'en'],
+    ['Did you undo the last entry?', 'en'], ['Ramesh ka hisaab clear hai', 'hi'],
+    ['क्या रमेश ने पूरा पैसा दे दिया?', 'hi'], ['रमेश ने 100 रुपये दिए?', 'hi'], ['Ramesh has to pay in full', 'en'],
+    ['Ramesh poora paisa dega', 'hi'],
+  ];
+  for (const [text, lang] of questions) {
+    const { ledger, say } = conversation();
+    say('Ramesh ko 450 udhaar');
+    const result = say(text, lang);
+    assert.ok(['balance', 'total'].includes(result.action), `${text} -> ${result.action}`);
+    assert.equal(ledger.summary().entryCount, 1, text);
+    assert.equal(ledger.balanceOf('Ramesh'), 450, text);
+  }
+  // A polite request is still a request, even with a question mark.
+  const { ledger, say } = conversation();
+  say('Ramesh ko 450 udhaar');
+  assert.equal(say('Can you add 200 rupees to Ramesh account?', 'en').action, 'credit');
+  assert.equal(say('Could you undo the last entry?', 'en').action, 'undone');
+  assert.equal(ledger.balanceOf('Ramesh'), 450);
+});
+
 test('something that did not happen is never written down', () => {
   const { ledger, say } = conversation();
   say('Ramesh ko 200 udhaar');
