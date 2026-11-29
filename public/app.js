@@ -24,6 +24,8 @@
     store: null,         // the ledger data this browser holds in that mode
     speech: 'browser',   // 'server' when the server has a speech key: record and upload
     recorder: null,      // the recording in progress in that mode
+    opening: false,      // waiting for the browser to hand over the microphone
+    rev: 0,              // goes up every time the ledger changes
   };
 
   const STORE_KEY = 'munshi.ledger';
@@ -183,19 +185,26 @@
 
   // ---------- talking to the server ----------
 
-  async function api(path, body) {
+  // Ask the server, without keeping anything it says.
+  async function post(path, body, signal) {
     const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // `state` is ignored by a server that stores the ledger itself.
       body: JSON.stringify({ ...body, state: state.store }),
+      signal,
     });
     if (!res.ok) {
       const error = new Error(`HTTP ${res.status}`);
       try { error.data = await res.json(); } catch (_) { error.data = null; }
       throw error;
     }
-    const data = await res.json();
+    return res.json();
+  }
+
+  // Keep an answer: on hosts with no disk the ledger it carries is now the ledger.
+  function adopt(data) {
+    state.rev += 1;
     state.storage = data.storage === 'browser' ? 'browser' : 'server';
     if (state.storage === 'browser') {
       state.store = data.state;
@@ -204,12 +213,15 @@
     return data;
   }
 
+  const api = async (path, body) => adopt(await post(path, body));
+
   async function loadLedger() {
     try {
       const data = await api('/api/ledger', {});
       state.ledger = data;
       state.speech = data.speech && data.speech.server && canRecord() ? 'server' : 'browser';
       el.shopName.textContent = data.shopName;
+      warmServer();
       return data;
     } catch (_) {
       showNotice(t('serverError'));
@@ -366,16 +378,107 @@
 
   // ---------- speech in, server side: record the sentence and upload it ----------
   // Used when the server has a speech key. Works in every browser that can record.
+  //
+  // Speed is the point of this section. Three things keep the wait short:
+  //   1. The recording ends by itself about 0.7 s after the last word (vad.js
+  //      decides, and follows the room's noise instead of a fixed loudness).
+  //   2. At the first 0.3 s pause the sentence so far is already sent off. If
+  //      the speaker says nothing more, that answer is used, so the 0.7 s wait
+  //      and the trip to the server overlap instead of adding up.
+  //   3. The microphone and the server are woken up when the mic button is
+  //      pressed, not when the sentence is ready.
 
-  const SPEECH_LEVEL = 0.012;    // loudness that counts as someone speaking
+  const VAD = window.MunshiVAD;
   const MIN_RECORDING_MS = 400;  // shorter than this is a slip of the finger
-  const SILENCE_MS = 1200;       // stop this long after they finish
-  const NO_SPEECH_MS = 6000;     // give up if nobody speaks
-  const MAX_RECORDING_MS = 15000;
+  const LEVEL_EVERY_MS = 30;     // how often the loudness is read
+  const SOUND_LEVEL = 0.006;     // average loudness that means "there was sound all along"
+  const MAX_EARLY_SENDS = 3;     // per sentence, so a hesitant speaker does not flood the server
+  const MIC_WARM_MS = 20000;     // on a computer, keep the mic ready this long for the next sentence
+  const WARM_EVERY_MS = 20000;
+  // On phones an open microphone changes how the spoken reply sounds, so there
+  // the mic is closed again after every sentence.
+  const isPhone = Boolean(navigator.userAgentData && navigator.userAgentData.mobile)
+    || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // iPad
 
   function canRecord() {
     return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
   }
+
+  // --- the microphone, kept open between sentences where that is safe ---
+
+  const mic = { stream: null, opening: null, context: null, analyser: null, samples: null, timer: null };
+
+  function micIsLive() {
+    return Boolean(mic.stream) && mic.stream.getAudioTracks().some((track) => track.readyState === 'live');
+  }
+
+  function openMic() {
+    clearTimeout(mic.timer);
+    if (micIsLive()) return Promise.resolve(mic.stream);
+    if (mic.opening) return mic.opening;
+    releaseMic();
+    mic.opening = navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    }).then((stream) => {
+      mic.stream = stream;
+      // A loudness meter on the same stream, so the recording can end by itself.
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass && VAD) {
+        try {
+          mic.context = new AudioContextClass();
+          mic.analyser = mic.context.createAnalyser();
+          mic.analyser.fftSize = 2048;
+          mic.context.createMediaStreamSource(stream).connect(mic.analyser);
+          mic.samples = new Float32Array(mic.analyser.fftSize);
+        } catch (_) {
+          mic.context = null; mic.analyser = null; mic.samples = null;
+        }
+      }
+      return stream;
+    }).finally(() => { mic.opening = null; });
+    return mic.opening;
+  }
+
+  function releaseMic() {
+    clearTimeout(mic.timer);
+    if (mic.stream) mic.stream.getTracks().forEach((track) => track.stop());
+    if (mic.context) mic.context.close().catch(() => {});
+    mic.stream = null; mic.context = null; mic.analyser = null; mic.samples = null;
+  }
+
+  function releaseMicLater(after) {
+    clearTimeout(mic.timer);
+    mic.timer = setTimeout(() => { if (!state.recorder && !state.opening) releaseMic(); }, after);
+  }
+
+  // After a sentence: close the mic (phones) or keep it ready for a while.
+  function restMic() {
+    if (isPhone) releaseMic();
+    else releaseMicLater(MIC_WARM_MS);
+  }
+
+  // --- the server, woken up before the sentence arrives ---
+
+  let lastVoiceCall = -Infinity;
+
+  function warmServer() {
+    if (state.speech !== 'server' || performance.now() - lastVoiceCall < WARM_EVERY_MS) return;
+    lastVoiceCall = performance.now();
+    fetch('/api/voice', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"warm":true}',
+    }).catch(() => { /* only a head start: the real request will report any problem */ });
+  }
+
+  // Pressing the mic button (before the click lands) is enough to start getting ready.
+  function getReady() {
+    if (state.speech !== 'server' || state.listening || state.busy || state.opening) return;
+    warmServer();
+    // If the press never becomes a click, the mic is closed again shortly.
+    openMic().then(() => { if (!state.recorder && !state.opening) releaseMicLater(4000); }, () => {});
+  }
+
+  // --- one recording ---
 
   function stopRecording(byHand) {
     const rec = state.recorder;
@@ -386,73 +489,160 @@
     rec.media.stop();
   }
 
+  function cancelRecording() {
+    const rec = state.recorder;
+    if (!rec) return;
+    rec.cancelled = true;
+    dropEarly(rec);
+    if (rec.media.state !== 'inactive') rec.media.stop();
+  }
+
+  // The sentence so far, sent at the first pause (see point 2 above).
+  function requestEarly(rec) {
+    if (!rec.canSendEarly || rec.earlySends >= MAX_EARLY_SENDS || rec.media.state !== 'recording') return;
+    rec.wantSnapshot = true;
+    try { rec.media.requestData(); } catch (_) { rec.wantSnapshot = false; }
+  }
+
+  function sendEarly(rec) {
+    dropEarly(rec);
+    if (!rec.chunks.length) return;
+    rec.earlySends += 1;
+    lastVoiceCall = performance.now();
+    const blob = new Blob(rec.chunks, { type: rec.mime });
+    const controller = new AbortController();
+    const early = { controller, rev: state.rev, lang: state.lang };
+    // Nothing is kept from this answer unless the sentence really ended here.
+    early.outcome = blobToBase64(blob)
+      .then((audio) => post('/api/voice', {
+        audio, mime: blob.type, lang: state.lang, pending: state.pending, dryRun: true,
+      }, controller.signal))
+      .then((data) => ({ data }), (error) => ({ error }));
+    rec.early = early;
+  }
+
+  function dropEarly(rec) {
+    rec.wantSnapshot = false;
+    if (rec.early) { rec.early.controller.abort(); rec.early = null; }
+  }
+
+  function watchLoudness(rec) {
+    if (!mic.analyser) {
+      // No loudness meter: record until the mic is tapped again or time runs out.
+      rec.spoke = true;
+      rec.timer = setTimeout(() => stopRecording(false), VAD ? VAD.DEFAULTS.maxMs : 12000);
+      return;
+    }
+    if (mic.context.state === 'suspended') mic.context.resume().catch(() => {});
+    const detector = VAD.createEndpointer();
+    const tick = () => {
+      if (rec.media.state === 'inactive') return;
+      const now = performance.now();
+      if (mic.context.state !== 'running') {
+        // The browser has not started the loudness meter. Wait a moment, then
+        // carry on without it: the mic is tapped again to finish.
+        if (now - rec.startedAt > 600) {
+          rec.spoke = true;
+          rec.timer = setTimeout(() => stopRecording(false), VAD.DEFAULTS.maxMs);
+          return;
+        }
+        rec.timer = setTimeout(tick, LEVEL_EVERY_MS);
+        return;
+      }
+      mic.analyser.getFloatTimeDomainData(mic.samples);
+      const events = detector.push(VAD.loudness(mic.samples), now);
+      for (const event of events) {
+        if (event === 'start') rec.spoke = true;
+        if (event === 'start' || event === 'resume') rec.spokeUntil = null;
+        if (event === 'early') { rec.spokeUntil = now - VAD.DEFAULTS.earlyMs; requestEarly(rec); }
+        // They carried on, or there was a faint sound after the pause: what
+        // was sent early may be missing the end of the sentence.
+        if (event === 'resume' || event === 'murmur') dropEarly(rec);
+        if (event === 'nospeech' || event === 'max') {
+          // No clear sentence was found. If there was sound all along (a noisy
+          // shop), let the speech service decide instead of giving up.
+          if (!rec.spoke && detector.state().average > SOUND_LEVEL) rec.spoke = true;
+        }
+        if (event === 'done' || event === 'nospeech' || event === 'max') { stopRecording(false); return; }
+      }
+      rec.timer = setTimeout(tick, LEVEL_EVERY_MS);
+    };
+    tick();
+  }
+
   async function startRecording() {
     if (state.listening) { stopRecording(true); return; }
-    if (state.busy) return;
+    if (state.busy || state.opening) return;
     if (synth) synth.cancel();
     showNotice('');
+    warmServer();
 
     let stream;
+    state.opening = true;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-      });
+      stream = await openMic();
     } catch (err) {
       showNotice(t(err && err.name === 'NotFoundError' ? 'micMissing' : 'micBlocked'));
       el.typing.open = true;
       return;
+    } finally {
+      state.opening = false;
     }
 
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
       .find((m) => MediaRecorder.isTypeSupported(m)) || '';
-    const media = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
-    const startedAt = performance.now();
-    const rec = { media, chunks: [], spoke: false, timer: null, context: null, startedAt };
+    let media;
+    try {
+      media = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
+    } catch (_) {
+      releaseMic();
+      showNotice(t('micBlocked'));
+      el.typing.open = true;
+      return;
+    }
+    const rec = {
+      media,
+      mime: media.mimeType || mime || 'audio/webm',
+      chunks: [],
+      spoke: false,
+      cancelled: false,
+      timer: null,
+      startedAt: performance.now(),
+      spokeUntil: null,      // when the last word ended, to measure how long the answer took
+      early: null,           // the request sent at the first pause, if still good
+      earlySends: 0,
+      wantSnapshot: false,
+      // A recording cut off part-way is only a valid file in these formats.
+      canSendEarly: Boolean(VAD) && /webm|ogg/.test(media.mimeType || mime),
+    };
     state.recorder = rec;
 
-    media.ondataavailable = (event) => { if (event.data && event.data.size) rec.chunks.push(event.data); };
+    media.ondataavailable = (event) => {
+      if (event.data && event.data.size) rec.chunks.push(event.data);
+      if (rec.wantSnapshot) { rec.wantSnapshot = false; sendEarly(rec); }
+    };
     media.onstop = () => {
       clearTimeout(rec.timer);
-      stream.getTracks().forEach((track) => track.stop());
-      if (rec.context) rec.context.close().catch(() => {});
+      rec.wantSnapshot = false;
+      restMic();
       state.recorder = null;
       state.listening = false;
-      renderMic();
-      if (!rec.spoke || !rec.chunks.length) { showNotice(t('micNoSpeech')); return; }
-      submitVoice(new Blob(rec.chunks, { type: media.mimeType || mime || 'audio/webm' }));
+      const early = rec.early;
+      rec.early = null;
+      if (rec.cancelled || !rec.spoke || !rec.chunks.length) {
+        if (early) early.controller.abort();
+        renderMic();
+        if (!rec.cancelled) showNotice(t('micNoSpeech'));
+        return;
+      }
+      submitVoice(new Blob(rec.chunks, { type: rec.mime }), early, rec.spokeUntil);
     };
-
-    // Watch the loudness so the recording ends by itself when they stop talking.
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (AudioContextClass) {
-      rec.context = new AudioContextClass();
-      const analyser = rec.context.createAnalyser();
-      analyser.fftSize = 2048;
-      rec.context.createMediaStreamSource(stream).connect(analyser);
-      const samples = new Float32Array(analyser.fftSize);
-      let lastLoud = startedAt;
-      const watch = () => {
-        if (media.state === 'inactive') return;
-        analyser.getFloatTimeDomainData(samples);
-        let sum = 0;
-        for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
-        const now = performance.now();
-        if (Math.sqrt(sum / samples.length) > SPEECH_LEVEL) { rec.spoke = true; lastLoud = now; }
-        const finished = rec.spoke && now - lastLoud > SILENCE_MS;
-        const nobodySpoke = !rec.spoke && now - startedAt > NO_SPEECH_MS;
-        if (finished || nobodySpoke || now - startedAt > MAX_RECORDING_MS) { stopRecording(false); return; }
-        rec.timer = setTimeout(watch, 50);
-      };
-      watch();
-    } else {
-      // No loudness meter: record until the mic is tapped again or time runs out.
-      rec.spoke = true;
-      rec.timer = setTimeout(() => stopRecording(false), MAX_RECORDING_MS);
-    }
 
     media.start();
     state.listening = true;
     renderMic();
+    // Only after start(): the loudness watcher stops as soon as the recorder is idle.
+    watchLoudness(rec);
   }
 
   function blobToBase64(blob) {
@@ -464,17 +654,47 @@
     });
   }
 
-  async function submitVoice(blob) {
-    if (state.busy) return;
+  /**
+   * @param {Blob} blob        the whole recording
+   * @param {object|null} early the request already sent at the first pause
+   * @param {number|null} spokeUntil when the last word ended
+   */
+  async function submitVoice(blob, early, spokeUntil) {
+    if (state.busy) { if (early) early.controller.abort(); return; }
     state.busy = true;
     state.lastSource = 'voice';
     renderMic();
+    lastVoiceCall = performance.now();
     try {
-      const result = await api('/api/voice', {
-        audio: await blobToBase64(blob), mime: blob.type, lang: state.lang, pending: state.pending,
-      });
+      let result = null;
+      let usedEarly = false;
+      // The early answer counts only if nothing changed while it was on its way.
+      if (early && early.rev === state.rev && early.lang === state.lang) {
+        const { data } = await early.outcome;
+        if (data && data.action !== 'no_speech') {
+          usedEarly = true;
+          // A server that keeps the ledger itself only listened: now it writes.
+          result = data.dryRun
+            ? await api('/api/utterance', { text: data.heard, alternatives: [], lang: state.lang, pending: state.pending })
+            : adopt(data);
+          if (data.timing) result.timing = data.timing;
+        }
+      } else if (early) {
+        early.controller.abort();
+      }
+      if (!result) {
+        result = await api('/api/voice', {
+          audio: await blobToBase64(blob), mime: blob.type, lang: state.lang, pending: state.pending,
+        });
+      }
       if (result.action === 'no_speech') { showNotice(t('micNoSpeech')); return; }
       applyResult(result, 'voice');
+      if (spokeUntil !== null) {
+        // For anyone tuning the speed: last word to answer on screen.
+        console.debug('[munshi] voice', JSON.stringify({
+          answerMs: Math.round(performance.now() - spokeUntil), early: usedEarly, ...(result.timing || {}),
+        }));
+      }
     } catch (err) {
       // The speech service failed. Say why, and fall back to the browser's own
       // speech recognition where there is one, so the mic keeps working.
@@ -504,7 +724,7 @@
     state.lang = lang;
     state.pending = null;
     stopListening();
-    if (state.recorder) { state.recorder.chunks.length = 0; state.recorder.spoke = false; stopRecording(false); }
+    cancelRecording();
     if (synth) synth.cancel();
     try { localStorage.setItem('munshi.lang', lang); } catch (_) { /* private mode */ }
     renderStaticText();
@@ -513,6 +733,10 @@
   }
 
   el.mic.addEventListener('click', useMic);
+  el.mic.addEventListener('pointerdown', getReady);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && !state.recorder) releaseMic();
+  });
   el.langSwitch.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-lang]');
     if (button) setLanguage(button.dataset.lang);
