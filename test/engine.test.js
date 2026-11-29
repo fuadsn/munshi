@@ -157,6 +157,46 @@ test('everyday Hindi and Hinglish that used to fall through', () => {
   assert.equal(ledger.summary().customerCount, 2);
 });
 
+test('a wide sample of shop Hindi lands on the right kind of entry', () => {
+  const expectations = {
+    credit: [
+      'रमेश ₹200 का सामान उधार ले गया।', 'रमेश के नाम ₹200 लिख लो।', 'रमेश ने ₹200 का राशन लिया, पैसे बाद में देगा।',
+      'आज रमेश ने ₹300 का सामान लिया उधार पर।', 'रमेश के खाते में ₹200 और जोड़ दो।', 'रमेश का उधार ₹200 बढ़ा दो।',
+      'Ramesh ko 200 ka saaman diya hai', 'Ramesh ke khate mein 200 chadha do',
+    ],
+    payment: [
+      'रमेश ने ₹100 जमा करा दिए।', 'रमेश ने ₹100 का भुगतान किया।', 'रमेश ने ₹100 UPI कर दिए।', 'रमेश ने ₹100 ऑनलाइन भेज दिए।',
+      'रमेश के ₹100 आ गए।', 'रमेश 100 रुपये देकर गया।', 'Ramesh sent 100 rupees', 'Ramesh ne 100 rupaye wapas kar diye hain',
+    ],
+    settled: [
+      'रमेश ने बाकी पैसे दे दिए।', 'रमेश ने बाकी सब चुका दिया।', 'Ramesh paid the balance', 'रमेश का खाता क्लियर हो गया।',
+    ],
+    question: [
+      'रमेश से कितना लेना है?', 'कितने लोगों का उधार बाकी है?', 'कुल मिलाकर कितने पैसे आने हैं?', 'रमेश ने कितना दिया है?',
+    ],
+    undone: ['कैंसल करो।', 'यह रद्द कर दो।', 'पिछला वाला हटा दो।'],
+  };
+  for (const [kind, sentences] of Object.entries(expectations)) {
+    for (const text of sentences) {
+      const { ledger, say } = conversation();
+      say('Ramesh ko 450 udhaar');
+      say('Sunita ko 120 udhaar');
+      const result = say(text);
+      const label = `${kind}: ${text} -> ${result.action}`;
+      if (kind === 'question') {
+        assert.ok(['balance', 'total'].includes(result.action), label);
+        assert.equal(ledger.summary().entryCount, 2, label);
+      } else if (kind === 'settled') {
+        assert.equal(result.action, 'payment', label);
+        assert.equal(ledger.balanceOf('Ramesh'), 0, label);
+      } else {
+        assert.equal(result.action, kind, label);
+      }
+      assert.equal(ledger.summary().customerCount <= 2, true, `${label}: no stray account`);
+    }
+  }
+});
+
 test('undo removes the last entry and an account left empty', () => {
   const { ledger, say } = conversation();
   say('Ramesh ko 200 udhaar');
