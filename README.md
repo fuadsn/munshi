@@ -122,8 +122,9 @@ All optional. See [`.env.example`](.env.example).
 
 The live demo at https://munshi-ecru.vercel.app is this repo on Vercel. The
 repo deploys as it is: `public/` is served as static files and the files in
-`api/` become serverless functions. To turn on server speech there, add
-`SARVAM_API_KEY` under the project's Environment Variables and redeploy.
+`api/` become serverless functions. Server speech is switched on there:
+`SARVAM_API_KEY` is set under the project's Environment Variables, so the mic
+on the live demo works in any browser.
 
 A serverless function has no disk that survives between requests, so on Vercel
 the app switches to **browser storage**: each visitor's browser keeps its own
