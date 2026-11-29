@@ -40,7 +40,7 @@ empty; "Start fresh" at the bottom of the page clears them.
 | --- | --- | --- |
 | Give credit | रमेश को 200 रुपये उधार | Ramesh took 200 rupees on credit |
 | Record a payment | रमेश ने 100 रुपये दिए | Ramesh paid 100 rupees |
-| Settle an account | सुनीता ने पूरा पैसा दे दिया | Sunita cleared her account |
+| Clear an account in one go | रमेश ने पूरा पैसा दे दिया | Ramesh paid in full |
 | Ask a balance | रमेश का कितना बाकी है | How much does Ramesh owe? |
 | Ask the total | कुल कितना उधार है | Who owes the most? |
 | Fix a mistake | पिछली एंट्री हटाओ | Undo the last entry |
@@ -58,8 +58,9 @@ Things that make it work in a real shop:
   not in the book is refused and a close match is suggested. A sentence about
   something that did not happen ("Ramesh ne paise nahi diye") writes nothing.
   Money that is still to come ("Ramesh has to give me 100", "रमेश ने 100 रुपये
-  देने हैं") is written as a debt, never as a payment. "Undo" removes the last
-  entry.
+  देने हैं") is written as a debt, never as a payment. A question ("Has Ramesh
+  paid in full?") is answered with the balance and never changes the book.
+  "Undo" removes the last entry.
 - **No microphone? Still usable.** Example sentences are one tap away and any
   sentence can be typed, so the flow can be checked on any device.
 
