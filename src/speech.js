@@ -20,12 +20,16 @@ const TIMEOUT_MS = 20000;
 const MAX_KEYTERMS = 40;
 const MAX_KEYTERM_LENGTH = 64;
 
+// Sarvam output styles. "transcribe" writes everything in the language's own
+// script with numbers as digits; "codemix" keeps English words in English.
+const MODES = new Set(['transcribe', 'codemix', 'verbatim', 'translit']);
+const DEFAULT_MODE = { hi: 'transcribe', en: 'transcribe' };
+
 const settings = () => ({
   key: (process.env.SARVAM_API_KEY || '').trim(),
   url: process.env.SARVAM_API_URL || DEFAULT_URL,
   model: process.env.SARVAM_STT_MODEL || 'saaras:v4',
-  // "transcribe" writes spoken numbers as digits, which is what the parser likes best.
-  mode: process.env.SARVAM_STT_MODE || 'transcribe',
+  mode: MODES.has(process.env.SARVAM_STT_MODE) ? process.env.SARVAM_STT_MODE : null,
 });
 
 const isConfigured = () => Boolean(settings().key);
@@ -48,12 +52,14 @@ function extensionFor(mime) {
 }
 
 /**
- * @param {{audio: Buffer, mime?: string, lang?: string, keyterms?: string[]}} input
+ * @param {{audio: Buffer, mime?: string, lang?: string, keyterms?: string[], mode?: string}} input
  *   keyterms: customer names already in the ledger, so they are heard correctly.
+ *   mode: optional output style for this one request (see MODES).
  * @returns {Promise<{transcript: string, language: string|null}>}
  */
-async function transcribe({ audio, mime = 'audio/webm', lang = 'hi', keyterms = [] }) {
-  const { key, url, model, mode } = settings();
+async function transcribe({ audio, mime = 'audio/webm', lang = 'hi', keyterms = [], mode: requested }) {
+  const { key, url, model, mode: configured } = settings();
+  const mode = MODES.has(requested) ? requested : (configured || DEFAULT_MODE[lang] || 'transcribe');
   if (!key) throw new SpeechError('key_not_set', 'SARVAM_API_KEY is not set');
   if (!Buffer.isBuffer(audio) || audio.length === 0) throw new SpeechError('bad_audio', 'No audio was received');
   if (audio.length > MAX_AUDIO_BYTES) throw new SpeechError('bad_audio', 'The recording is too long');

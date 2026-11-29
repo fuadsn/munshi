@@ -21,19 +21,25 @@ const ENTRY_INTENTS = new Set([INTENTS.CREDIT, INTENTS.PAYMENT]);
 const MAX_ALTERNATIVES = 5;
 const MAX_TEXT_LENGTH = 300;
 
+const CONFIRMABLE = new Set([INTENTS.CREDIT, INTENTS.PAYMENT, INTENTS.BALANCE]);
+
 function cleanPending(pending) {
   if (!pending || typeof pending !== 'object') return null;
   const out = {};
-  if (ENTRY_INTENTS.has(pending.intent)) out.intent = pending.intent;
-  if (typeof pending.name === 'string' && pending.name.trim()) out.name = pending.name.trim().slice(0, 60);
+  const text = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : null);
+  if (['name', 'amount', 'type', 'confirm'].includes(pending.ask)) out.ask = pending.ask;
+  const allowed = out.ask === 'confirm' ? CONFIRMABLE : ENTRY_INTENTS;
+  if (allowed.has(pending.intent)) out.intent = pending.intent;
+  if (text(pending.name)) out.name = text(pending.name);
+  if (text(pending.spoken)) out.spoken = text(pending.spoken);
   if (Ledger.validAmount(pending.amount)) out.amount = pending.amount;
-  if (['name', 'amount', 'type'].includes(pending.ask)) out.ask = pending.ask;
+  if (pending.full === true) out.full = true;
   return Object.keys(out).length ? out : null;
 }
 
 /** Fill the gaps of a new frame from the question we asked a moment ago. */
 function mergeWithPending(frame, pending) {
-  if (!pending) return frame;
+  if (!pending || pending.ask === 'confirm') return frame;
   const isFreshCommand = frame.intent && !ENTRY_INTENTS.has(frame.intent);
   if (isFreshCommand) return frame;
   // A full new entry ("Sunita ko 50 udhaar") replaces the unfinished one.
@@ -68,6 +74,19 @@ function understand(candidates, pending) {
   return best;
 }
 
+/**
+ * The answer to "did you mean Ramesh?". Returns the frame to act on, or null
+ * when the reply was neither yes nor no nor a new command.
+ */
+function answerToConfirm(frame, pending) {
+  const saysSomethingNew = frame.name || frame.amount;
+  if (saysSomethingNew && frame.intent) return frame;                 // moved on to a new command
+  const meant = { intent: pending.intent, amount: pending.amount || null, full: Boolean(pending.full), tokens: [] };
+  if (frame.no) return { ...meant, name: pending.spoken, newAccount: true, declined: true };
+  if (frame.yes) return { ...meant, name: pending.name };
+  return saysSomethingNew || frame.intent ? frame : null;
+}
+
 function handleUtterance(input, ledger) {
   const lang = LANGS.includes(input && input.lang) ? input.lang : 'hi';
   const pending = cleanPending(input && input.pending);
@@ -79,8 +98,9 @@ function handleUtterance(input, ledger) {
   // Names are written the way the reply's voice can read them.
   const spoken = (data) => {
     const out = { ...data };
-    if (out.name) out.name = nameForReply(out.name, lang);
-    if (out.suggestion) out.suggestion = nameForReply(out.suggestion, lang);
+    for (const field of ['name', 'suggestion', 'spoken']) {
+      if (out[field]) out[field] = nameForReply(out[field], lang);
+    }
     if (out.top) out.top = { ...out.top, name: nameForReply(out.top.name, lang) };
     return out;
   };
@@ -98,7 +118,17 @@ function handleUtterance(input, ledger) {
 
   if (!candidates.length) return done('unknown', 'unknown');
 
-  const { frame, text: heard } = understand(candidates, pending);
+  const understood = understand(candidates, pending);
+  const heard = understood.text;
+  let frame = understood.frame;
+
+  if (pending && pending.ask === 'confirm') {
+    const answer = answerToConfirm(frame, pending);
+    // Neither yes nor no: ask the same thing again rather than guess.
+    if (!answer) return done('ask', 'confirmName', { name: pending.name, spoken: pending.spoken }, { heard, pending });
+    frame = answer;
+  }
+
   const { intent, name } = frame;
   let { amount } = frame;
 
@@ -110,63 +140,69 @@ function handleUtterance(input, ledger) {
     return done('undone', 'undone', undone.entry, { heard, focus: undone.entry.name });
   }
 
-  if (intent === INTENTS.TOTAL) {
+  const total = () => {
     const s = ledger.summary();
     return done('total', 'total', { total: s.totalOutstanding, count: s.customersWithDues, top: s.top }, { heard });
-  }
-
-  const lookup = () => {
-    const customer = ledger.findCustomer(name);
-    if (customer) return { customer };
-    return { missing: done('not_found', 'notFound', { name, suggestion: ledger.suggest(name) }, { heard }) };
   };
+  if (intent === INTENTS.TOTAL) return total();
+
+  // Which account does the spoken name mean? An exact or contained match is
+  // used straight away. A near miss ("Remesh" for Ramesh) is never guessed:
+  // the app asks, and the answer is yes or no.
+  const account = !name ? null : (frame.newAccount ? ledger.findCustomer(name) : ledger.resolve(name));
+  const nearMiss = name && !account && !frame.newAccount ? ledger.suggest(name) : null;
+  const askWhichAccount = (forIntent) => done('ask', 'confirmName', { name: nearMiss, spoken: name }, {
+    heard,
+    pending: { ask: 'confirm', intent: forIntent, name: nearMiss, spoken: name, amount, full: frame.full },
+  });
+  const notFound = () => done('not_found', 'notFound', { name }, { heard });
 
   // A bare name ("Ramesh") is read as "what is Ramesh's balance?".
   if (intent === INTENTS.BALANCE || (!intent && name && (!amount || frame.isQuestion))) {
-    const { customer, missing } = lookup();
-    // Words we do not know that also match no customer are noise, not a name.
-    if (missing && !intent && !ledger.suggest(name)) return done('unknown', 'unknown', {}, { heard });
-    if (missing) return missing;
-    return done('balance', 'balance', { name: customer.name, balance: ledger.balanceOf(customer.name) }, { heard, focus: customer.name });
+    if (account) {
+      return done('balance', 'balance', { name: account.name, balance: ledger.balanceOf(account.name) }, { heard, focus: account.name });
+    }
+    if (nearMiss) return askWhichAccount(INTENTS.BALANCE);
+    // "sabka milakar kitna": a question about everyone, with a stray word in it.
+    if (frame.asksTotal) return total();
+    // Words we do not know that match no customer are noise, not a name.
+    return intent ? notFound() : done('unknown', 'unknown', {}, { heard });
   }
 
   if (ENTRY_INTENTS.has(intent)) {
     // "Ramesh ne paise nahi diye": nothing happened, so nothing is written.
     if (frame.negated) return done('negated', 'negated', {}, { heard });
 
+    if (!name) return done('ask', 'askName', {}, { heard, pending: { intent, amount, ask: 'name' } });
+
+    // A payment from someone who is not in the book is far more likely a
+    // misheard name than a real advance, so no account is opened for it.
+    if (intent === INTENTS.PAYMENT && !account) return nearMiss ? askWhichAccount(intent) : notFound();
+    // Credit for an unknown name opens an account, unless the name is one
+    // letter away from an existing one: then ask first.
+    if (intent === INTENTS.CREDIT && !account && nearMiss) return askWhichAccount(intent);
+
     // "Sunita ne poora paisa de diya": the amount is whatever she owes.
-    if (intent === INTENTS.PAYMENT && frame.full && name && !amount) {
-      const { customer, missing } = lookup();
-      if (missing) return missing;
-      const due = ledger.balanceOf(customer.name);
-      if (due <= 0) return done('balance', 'balance', { name: customer.name, balance: due }, { heard, focus: customer.name });
+    if (intent === INTENTS.PAYMENT && frame.full && !amount) {
+      const due = ledger.balanceOf(account.name);
+      if (due <= 0) return done('balance', 'balance', { name: account.name, balance: due }, { heard, focus: account.name });
       amount = due;
     }
 
-    if (!name) return done('ask', 'askName', {}, { heard, pending: { intent, amount, ask: 'name' } });
-    if (!amount) return done('ask', 'askAmount', { name }, { heard, pending: { intent, name, ask: 'amount' } });
-    if (!Ledger.validAmount(amount)) return done('ask', 'badAmount', {}, { heard, pending: { intent, name, ask: 'amount' } });
-
-    let displayName = name;
-    if (intent === INTENTS.PAYMENT) {
-      // A payment from someone who is not in the book is far more likely a
-      // misheard name than a real advance, so do not create an account for it.
-      const { customer, missing } = lookup();
-      if (missing) return missing;
-      displayName = customer.name;
-    } else {
-      const existing = ledger.findCustomer(name);
-      if (existing) displayName = existing.name;
-    }
+    if (!amount) return done('ask', 'askAmount', { name: account ? account.name : name }, { heard, pending: { intent, name: account ? account.name : name, ask: 'amount' } });
+    if (!Ledger.validAmount(amount)) return done('ask', 'badAmount', {}, { heard, pending: { intent, name: account ? account.name : name, ask: 'amount' } });
 
     const type = intent === INTENTS.CREDIT ? 'credit' : 'payment';
-    const result = ledger.addEntry({ name: displayName, type, amount, heard, lang });
+    const result = ledger.addEntry({ name: account ? account.name : name, type, amount, heard, lang });
     return done(type, type, { name: result.customer.name, amount, balance: result.balance, isNew: result.isNew }, {
       heard, entry: result.entry, focus: result.customer.name,
     });
   }
 
-  if (name && amount) return done('ask', 'askType', { name, amount }, { heard, pending: { name, amount, ask: 'type' } });
+  if (name && amount) {
+    const known = account ? account.name : name;
+    return done('ask', 'askType', { name: known, amount }, { heard, pending: { name: known, amount, ask: 'type' } });
+  }
   if (amount) return done('ask', 'askName', {}, { heard, pending: { amount, ask: 'name' } });
   return done('unknown', 'unknown', {}, { heard });
 }

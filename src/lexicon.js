@@ -58,26 +58,30 @@ const BALANCE = wordClass(
 // The customer handed money to the shop.
 const PAY_STRONG = wordClass(
   'jama chukaya chukaye chukai chuka chukta wapas vapas waapas lautaya lautaye lauta mile mila mili mil ' +
-  'paid pays pay payment received receive repaid repay returned return settled settle cleared deposit deposited ' +
-  'जमा चुकाया चुकाए चुकाई चुका चुकता वापस लौटाया लौटाए लौटा मिले मिला मिली मिल पेमेंट पेड रिसीव रिसीव्ड',
+  'paid pays pay paying payment received receive repaid repay returned return settled settle cleared deposit deposited ' +
+  'aaye aaya aagaye aagaya ' +
+  'जमा चुकाया चुकाए चुकाई चुका चुकता वापस लौटाया लौटाए लौटा मिले मिला मिली मिल पेमेंट पेड रिसीव रिसीव्ड आए आया',
   ['തന്ന', 'കിട്ടി', 'അടച്ച', 'തിരിച്ച', 'തിരികെ', 'വരവ'],
 );
 
 // The customer took goods without paying.
 const CREDIT_STRONG = wordClass(
-  'udhaar udhar udhari udhaari credit उधार उधारी क्रेडिट',
+  'udhaar udhar udhari udhaari credit loan उधार उधारी क्रेडिट लोन',
   ['കടം', 'കടമ', 'പറ്റ്', 'പറ്റിൽ', 'പറ്റില'],
 );
 
 // "gave" is a payment or a credit depending on who gave to whom.
 const GIVE = wordClass(
-  'diya diye diyaa di de dee gave give gives giving given दिया दिए दिये दी दे',
+  'diya diye diyaa di de dee gave give gives giving given दिया दिए दिये दी दे गेव',
   ['കൊടുത്ത'],
 );
 // Only these say the giving has already happened. A bare "give" or "de" may be
 // a request, a promise or an obligation, so it is never read as money received.
-const GIVE_DONE = wordClass('diya diye diyaa di gave given दिया दिए दिये दी', ['കൊടുത്ത']);
-const DONE_AFTER_STEM = wordClass('gaya gayi gaye chuka chuki chuke गया गई गयी गए चुका चुकी चुके');
+const GIVE_DONE = wordClass('diya diye diyaa di gave given giving दिया दिए दिये दी गेव', ['കൊടുത്ത']);
+// "de gaya" (gave and left), "de chuka" (has given), "de raha hai" (is giving right now)
+const DONE_AFTER_STEM = wordClass(
+  'gaya gayi gaye chuka chuki chuke raha rahi rahe गया गई गयी गए चुका चुकी चुके रहा रही रहे',
+);
 
 // ---- money that is still to come: "Ramesh has to give me 100", "रमेश ने 100 रुपये देने हैं" ----
 // These describe a debt, not a payment, however much they talk about paying.
@@ -126,9 +130,14 @@ const HELP = wordClass('help madad मदद हेल्प', ['സഹായ'])
 // "Sunita ne poora paisa de diya": pay off whatever is due, no amount spoken.
 const FULL = wordClass(
   'poora pura poore puri poori saara sara saare saari sab sabhi full fully entire everything complete all whole ' +
-  'पूरा पूरे पूरी सारा सारे सारी सब सभी',
+  'पूरा पूरे पूरी सारा सारे सारी सब सभी फुल',
 );
-const SETTLE = wordClass('chukta settled settle cleared clear khatam khatm barabar चुकता खत्म बराबर क्लियर');
+const SETTLE = wordClass('chukta settled settle cleared clear khatam khatm barabar चुकता खत्म बराबर क्लियर सेटल');
+// Answers to "did you mean Ramesh?"
+const YES = wordClass('yes yeah yep yup haan han ha ji sahi theek thik correct right ok okay bilkul हां जी सही ठीक बिल्कुल');
+const NO = wordClass('no nope nahi nahin galat wrong नहीं ना गलत');
+// "naya khata Ramesh Kumar": open a separate account even if a similar one exists.
+const NEW_ACCOUNT = wordClass('new naya nayi नया नई');
 // "clear hai" describes the account; it is not an instruction to settle it.
 const STATE_AFTER_SETTLE = wordClass('hai hain he है हैं');
 // A question about the book must never change the book.
@@ -161,6 +170,9 @@ const STOPWORDS = wordClass(
   'would there here yes no not so then also too only still name named called one mr mrs sir madam some ' +
   'whom which maximum max least t m d ll ve re tomorrow later soon ' +
   'uh um umm uhh uhm er erm hmm hm ah oh like well actually basically ' +
+  'made make makes making done doing getting taking came come went said says want wants wanted ' +
+  'advance half rest remaining left extra less bill time day week month morning evening night already ' +
+  'because if when his hers total sum together altogether please thanks thank ' +
   // Hindi, romanised
   'ko ne ka ki ke se mein me main par pe hai hain tha thi ho hoga hua hui kar karo karna kardo kiya kiye ' +
   'dijiye dena batao bata bataiye dikhao dikha aaj kal abhi phir aur bhi ye yeh wo woh is us iska uska unka ' +
@@ -168,6 +180,8 @@ const STOPWORDS = wordClass(
   'aakhri aakhiri wala wali wale gaya gayi gaye raha rahi tak ab haan nahi nahin ji zara jara naam rakh ' +
   'rakho ek do upar baar toh to hi na zyada jyada jyaada zyaada kis kaunsa bhai bhaiya sahab saab saheb ' +
   'yaar arre arey achha accha acha matlab bas parso baad mujhe mujhko mujhse hume humein hamein hamko humko mai hum ' +
+  'naya nayi milakar milake jodkar jodke kuch thoda thode sirf bhi wapis diya hua hue ho gaya gayi gaye raha rahi rahe aa ' +
+  'kiya kiye karke kardiya kardo dijiye lijiye ' +
   // Hindi, Devanagari
   'को ने का की के से में मे मैं पर पे है हैं था थी थे हो होगा हुआ हुई कर करो करना करदो किया किए ' +
   'दीजिए देना बताओ बता बताइए दिखाओ दिखा आज कल अभी फिर और भी ये यह वो वह इस उस इसका उसका उनका इनका ' +
@@ -175,6 +189,9 @@ const STOPWORDS = wordClass(
   'वाला वाली वाले गया गई गयी गए रहा रही तक अब हां नहीं जी ज़रा नाम रख रखो एक दो ऊपर बार तो ही ना ' +
   'ज़्यादा किस कौनसा भाई भैया साहब साब मैडम लास्ट प्लीज ओके ' +
   'अरे अच्छा मतलब बस यार उम्म हम्म परसों बाद मुझे मुझको मुझसे हमें हमको हम ' +
+  'नया नई मिलाकर मिलाके जोड़कर जोड़के कुछ थोड़ा थोड़े सिर्फ हुआ हुए चुकी दिया आ ' +
+  // English words as Hindi speech-to-text spells them
+  'मनी इन एडवांस अमाउंट हाफ बिल टाइम मेड मेक डन गिव टेक ओन ऑन द ऑफ फॉर टू फ्रॉम हैज है़ज ' +
   // Malayalam (exact forms)
   'നിന്ന് നിന്നും ആണ് ആണോ ഉണ്ട് ഉണ്ടോ ഇന്ന് ഇന്നലെ ഇപ്പോൾ പണം പൈസ ഈ ആ ഒരു ഞാൻ എന്റെ എനിക്ക് ' +
   'വീണ്ടും കൂടി ആയി എന്ന പേരിൽ അവസാന',
@@ -184,7 +201,7 @@ const STOPWORDS = wordClass(
 
 module.exports = {
   matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, PAY_STRONG, CREDIT_STRONG,
-  GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, STATE_AFTER_SETTLE,
+  GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, YES, NO, NEW_ACCOUNT, STATE_AFTER_SETTLE,
   QUESTION_START, REQUEST_START, NEGATION,
   LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,
   HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, FIRST_PERSON, MARKERS, STOPWORDS,

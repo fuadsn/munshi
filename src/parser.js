@@ -26,13 +26,16 @@ const INTENTS = Object.freeze({
 
 const KEYWORD_CLASSES = [
   L.CURRENCY, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
-  L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE,
+  L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
   L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS,
 ];
 
 // Ways of saying "paid everything" that no single word carries.
-const SETTLE_PHRASES = ['paid off', 'paid up', 'pay off', 'pays off', 'no dues', 'nothing due', 'nothing left', 'nothing pending'];
+const SETTLE_PHRASES = [
+  'paid off', 'paid up', 'pay off', 'pays off', 'no dues', 'nothing due', 'nothing left', 'nothing pending',
+  'hisaab ho gaya', 'hisab ho gaya', 'hisaab poora', 'hisab pura', 'हिसाब हो गया', 'हिसाब पूरा', 'हिसाब साफ',
+];
 
 // Whole-sentence ways of asking for help that share words with other intents.
 const HELP_PHRASES = [
@@ -210,6 +213,9 @@ function parseUtterance(text, opts = {}) {
     ? role !== 'recipient' && !fromSpeaker
     : later === 'give' && !speakerFirst;
 
+  // "रमेश से 50 रुपये आ गए": the money has come in.
+  const cameIn = tokens.some((t, i) => (t === 'आ' || t === 'aa') && L.matches(L.DONE_AFTER_STEM, tokens[i + 1]));
+
   if (!amount) {
     // "Sunita ne poora paisa de diya" / "Sunita cleared her account":
     // a payment of whatever is due, with no amount spoken.
@@ -232,7 +238,7 @@ function parseUtterance(text, opts = {}) {
     // If it is the shopkeeper who owes ("I have to give Ramesh 100"), do not
     // guess: intent stays empty and the app asks.
     intent = customerOwes ? INTENTS.CREDIT : null;
-  } else if (has(L.PAY_STRONG)) {
+  } else if (has(L.PAY_STRONG) || cameIn) {
     intent = INTENTS.PAYMENT;
   } else if (has(L.CREDIT_STRONG)) {
     intent = INTENTS.CREDIT;
@@ -267,6 +273,10 @@ function parseUtterance(text, opts = {}) {
     full,
     negated: has(L.NEGATION),
     isQuestion,
+    asksTotal: has(L.TOTAL),
+    newAccount: has(L.NEW_ACCOUNT),
+    yes: has(L.YES),
+    no: has(L.NO),
     tokens,
   };
 }

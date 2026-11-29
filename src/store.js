@@ -124,14 +124,46 @@ class Ledger {
     return this.customers.get(Ledger.keyFor(name)) || null;
   }
 
+  /**
+   * Find the account a spoken name refers to, allowing for the stray words that
+   * speech recognition glues onto names ("Ramesh Made" is Ramesh) and for a
+   * short form of a longer name ("Ramesh" when the only match is "Ramesh Das").
+   * Never guesses between two candidates.
+   */
+  resolve(name) {
+    const exact = this.findCustomer(name);
+    if (exact) return exact;
+    const words = normalizeText(name || '').split(' ').filter(Boolean);
+    if (!words.length) return null;
+
+    // A known account named by a run of words inside what was heard.
+    for (let size = words.length - 1; size >= 1; size--) {
+      const hits = new Set();
+      for (let start = 0; start + size <= words.length; start++) {
+        const c = this.customers.get(Ledger.keyFor(words.slice(start, start + size).join(' ')));
+        if (c) hits.add(c);
+      }
+      if (hits.size === 1) return [...hits][0];
+      if (hits.size > 1) return null;
+    }
+
+    // What was heard is part of exactly one longer account name.
+    const spokenKey = ` ${Ledger.keyFor(name)} `;
+    const containing = [...this.customers.values()].filter((c) => ` ${c.key} `.includes(spokenKey));
+    return containing.length === 1 ? containing[0] : null;
+  }
+
   /** Closest existing customer name, for "did you mean ...?" */
   suggest(name) {
     const target = latinName(name);
     if (!target) return null;
+    // One letter off for ordinary names, two for long ones. Looser than that
+    // and different people ("Kiran", "Imran") start being confused.
+    const allowed = target.length >= 8 ? 2 : 1;
     let best = null;
     for (const c of this.customers.values()) {
       const d = levenshtein(target, latinName(c.name));
-      if (d <= 2 && d < target.length / 2 && (!best || d < best.d)) best = { d, name: c.name };
+      if (d <= allowed && (!best || d < best.d)) best = { d, name: c.name };
     }
     return best ? best.name : null;
   }

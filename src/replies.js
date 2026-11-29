@@ -45,6 +45,7 @@ const TEMPLATES = {
     nothingToUndo: () => 'हटाने के लिए कोई एंट्री नहीं है।',
     notFound: ({ name, suggestion }) =>
       `${name} नाम का कोई खाता नहीं मिला।${suggestion ? ` क्या आपका मतलब ${suggestion} था?` : ''}`,
+    confirmName: ({ name, spoken }) => `${spoken} नाम का कोई खाता नहीं है। क्या आपका मतलब ${name} है? हां या नहीं बोलिए।`,
     askAmount: ({ name }) => (name ? `${name} के लिए कितने रुपये?` : 'कितने रुपये?'),
     askName: () => 'किसके खाते में?',
     askType: ({ name, amount }) => `${name}, ${money(amount)} रुपये। उधार या जमा?`,
@@ -72,6 +73,7 @@ const TEMPLATES = {
     nothingToUndo: () => 'There is no entry to remove.',
     notFound: ({ name, suggestion }) =>
       `I could not find an account for ${name}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
+    confirmName: ({ name, spoken }) => `There is no account for ${spoken}. Did you mean ${name}? Say yes or no.`,
     askAmount: ({ name }) => (name ? `How many rupees for ${name}?` : 'How many rupees?'),
     askName: () => 'Whose account?',
     askType: ({ name, amount }) => `${name}, ${money(amount)} rupees. Is that credit or a payment?`,
