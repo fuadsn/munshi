@@ -1,6 +1,7 @@
 'use strict';
 
 const { Ledger } = require('./store');
+const { bookName } = require('./translit');
 const { UPI_ID } = require('./engine');
 
 // Ignore JSON object key order, but never ignore a missing row or field.
@@ -22,7 +23,9 @@ function read(data) {
       (shop.upi && !UPI_ID.test(shop.upi))) return null;
 
   const ledger = new Ledger();
-  if (!ledger.restore(saved) || !sameData(saved, ledger.toData())) return null;
+  // Loading writes names in English letters (bookName): compare with that done.
+  if (!ledger.restore(saved) || !sameData({ ...saved, customers: saved.customers.map((c) => ({ ...c, name: bookName(c.name) })) },
+    ledger.toData())) return null;
   for (const c of ledger.customers.values()) {
     if (Ledger.keyFor(c.name) !== c.key || !Number.isFinite(Date.parse(c.createdAt))) return null;
   }

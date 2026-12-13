@@ -131,8 +131,8 @@ test('real spoken compounds keep their exact amounts', () => {
 
 test('uncertain speech reads back the customer, amount and direction before writing', () => {
   for (const [lang, text, reply, action] of [
-    ['hi', 'रमेश ने सौ रुपये दिए', 'रमेश, ₹100 जमा — सही है?', 'payment'],
-    ['hi', 'रमेश को सौ रुपये उधार', 'रमेश, ₹100 उधार — सही है?', 'credit'],
+    ['hi', 'रमेश ने सौ रुपये दिए', 'Ramesh, ₹100 जमा — सही है?', 'payment'],
+    ['hi', 'रमेश को सौ रुपये उधार', 'Ramesh, ₹100 उधार — सही है?', 'credit'],
     ['en', 'Ramesh paid 100', 'Ramesh paid ₹100 — right?', 'payment'],
     ['en', 'Ramesh took 100 on credit', '₹100 credit for Ramesh — right?', 'credit'],
   ]) {

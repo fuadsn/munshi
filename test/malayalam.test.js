@@ -121,7 +121,7 @@ test('everyone, today and the total read the same ledger without changing it', (
   const { book, say } = conversation();
   book.addEntry({ name: 'സുമ', type: 'credit', amount: 125 });
   assert.deepEqual(say('എല്ലാവരുടെയും ബാക്കി', 'summary', 500).summary.customers,
-    [{ name: 'Ramesh', balance: 500 }, { name: 'സുമ', balance: 125 }]);
+    [{ name: 'Ramesh', balance: 500 }, { name: 'Suma', balance: 125 }]);
   assert.deepEqual(say('ഇന്നത്തെ കണക്ക്', 'summary', 500).summary, { kind: 'today', payment: 100, credit: 725, count: 3 });
   assert.match(say('മൊത്തം ബാക്കി എത്ര', 'total', 500).reply, /625/);
 });

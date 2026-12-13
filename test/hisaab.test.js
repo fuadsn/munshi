@@ -178,7 +178,7 @@ test('lists read three names and amounts and handle empty results', t => {
   const ledger = book([['रमेश', 500, daysAgo(45)], ['Imran', 100, daysAgo(60)], ['Sunita', 300, daysAgo(50)]]);
   const say = (text, lang) => handleUtterance({ text, lang }, ledger);
   assert.equal(say('who owes the most', 'en').short, 'Ramesh 500 Sunita 300 Imran 100');
-  assert.equal(say('kiska purana baaki hai', 'hi').short, 'Imran 100 Sunita 300 रमेश 500');
+  assert.equal(say('kiska purana baaki hai', 'hi').short, 'Imran 100 Sunita 300 Ramesh 500');
   ledger.reset();
   for (const phrases of Object.values(questions)) {
     for (const lang of ['hi', 'en']) {

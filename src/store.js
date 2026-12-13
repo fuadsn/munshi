@@ -235,8 +235,12 @@ class Ledger {
     // and different people ("Kiran", "Imran") start being confused.
     const allowed = target.length >= 8 ? 2 : 1;
     let best = null;
+    // Also loosely, so "Faizan" in the book is found from "ഫൈസാൻ" (fesan) and "Gauri" from "Gowri".
+    const loose = (s) => latinName(s).replace(/ai/g, 'e').replace(/au|ou|ow/g, 'o').replace(/z/g, 'j')
+      .replace(/w/g, 'v').replace(/ph/g, 'f').replace(/(.)\1+/g, '$1');
+    const near = loose(name);
     for (const c of this.customers.values()) {
-      const d = levenshtein(target, latinName(c.name));
+      const d = Math.min(levenshtein(target, latinName(c.name)), levenshtein(near, loose(c.name)));
       if (d <= allowed && (!best || d < best.d)) best = { d, name: c.name };
     }
     return best ? best.name : null;

@@ -307,15 +307,21 @@ const SHOW_DEV = {
   signs: { ...DEV_SIGNS, 'ै': 'ai', 'ौ': 'au' }, virama: DEV_VIRAMA,
   nukta: { ज: 'z', फ: 'f', क: 'k', ख: 'kh', ग: 'g', ड: 'r', ढ: 'rh' }, dropFinalSchwa: true,
 };
+const SHOW_MAL = {
+  consonants: MAL_CONSONANTS, vowels: { ...MAL_VOWELS, ഐ: 'ai', ഔ: 'au' },
+  signs: { ...MAL_SIGNS, 'ൈ': 'ai', 'ൗ': 'au', 'ൌ': 'au' }, virama: MAL_VIRAMA, chillu: MAL_CHILLU, dropFinalSchwa: false,
+};
 function bookName(name) {
-  const said = String(name || '').normalize('NFC').replace(/[\u200c\u200d]/g, '').trim();
+  const said = String(name || '').normalize('NFC').replace(/[\u200c\u200d]/g, '').replace(/ँ/g, 'ं').trim();
   if (!/[\u0900-\u097f\u0d00-\u0d7f]/.test(said)) return name;
-  return said.split(/\s+/).map((w) => {
+  const shown = said.split(/\s+/).map((w) => {
     const latin = /[\u0900-\u097f]/.test(w) ? indicToLatin(w.toLowerCase(), SHOW_DEV)
       // Malayalam doubles a sound where English spelling writes it once: ത്ത = th.
-      : toLatin(w).replace(/(th|dh|kh|gh|ch|jh|ph|bh|sh)\1/g, '$1');
+      : indicToLatin(w.replace(/ന്റ/g, 'ന്ട').replace(/റ്റ/g, 'ട്ട'), SHOW_MAL).replace(/(th|dh|kh|gh|ch|jh|ph|bh|sh)\1/g, '$1');
     return latin ? latin[0].toUpperCase() + latin.slice(1) : '';
-  }).filter(Boolean).join(' ') || name;
+  }).filter(Boolean).join(' ');
+  // Only a spelling that is still the same person: the account is found by this key.
+  return shown && nameKey(shown) === nameKey(name) ? shown : name;
 }
 
 module.exports = { toLatin, nameKey, latinName, nameForReply, bookName, levenshtein };

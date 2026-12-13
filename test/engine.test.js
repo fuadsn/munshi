@@ -761,5 +761,5 @@ test('a new name heard in Hindi or Malayalam letters is written in English lette
   ledger.addEntry({ name: 'कविता', type: 'credit', amount: 100 });
   ledger.addEntry({ name: 'Kavita', type: 'payment', amount: 40 });
   assert.equal(ledger.balanceOf('कविता'), 60);
-  assert.deepEqual(ledger.snapshot().map((c) => c.name), ['Kavita']);
+  assert.deepEqual(ledger.snapshot().customers.map((c) => c.name), ['Kavita']);
 });

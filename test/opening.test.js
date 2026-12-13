@@ -33,7 +33,7 @@ for (const [text, name, amount, lang = 'hi'] of [
     assert.equal(result.pending, null);
     assert.equal(ledger.entries.length, 1);
     assert.equal(result.entry.type, 'opening');
-    assert.equal(result.entry.name, name);
+    assert.equal(result.entry.name, require('../src/translit').bookName(name)); // the book writes it in English letters
     assert.equal(result.entry.amount, amount);
     const reloaded = Ledger.fromData(ledger.toData());
     assert.equal(reloaded.snapshot().recent[0].type, 'opening');
