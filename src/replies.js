@@ -5,6 +5,7 @@
  * Every reply is a full sentence because it is read aloud, not just shown.
  */
 
+const { nameForReply } = require('./translit');
 const LANGS = ['hi', 'en'];
 
 // Plain digits with no thousands separator: a speech voice reads "1200"
@@ -30,6 +31,39 @@ const entryLabel = {
   en: { credit: 'credit', payment: 'payment', opening: 'Old balance' },
 };
 
+const PERIOD_NAMES = {
+  hi: { today: 'आज', yesterday: 'कल', week: 'इस हफ्ते', month: 'इस महीने' },
+  en: { today: 'Today', yesterday: 'Yesterday', week: 'This week', month: 'This month' },
+};
+
+// The exchange shows ₹ and Indian digit grouping. For the voice use plain
+// numbers and let the labels separate them without an extra pause each time.
+function summaryReply(lang, report, spoken = false) {
+  const en = lang === 'en';
+  const amount = spoken ? money : n => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const { kind, count, customers } = report;
+  if (kind === 'outstanding') {
+    const total = amount(report.total);
+    if (en) return `${count} ${count === 1 ? 'customer owes' : 'customers owe'} ${total}${spoken ? ' rupees' : ''}.`;
+    return `${count} ${count === 1 ? 'ग्राहक' : 'ग्राहकों'} पर ${total}${spoken ? ' रुपये' : ''} बाकी।`;
+  }
+  if (customers) {
+    if (!customers.length) {
+      if (kind === 'overdue') return en ? 'No balances overdue.' : 'कोई पुराना बाकी नहीं।';
+      return en ? 'Nobody owes anything.' : 'किसी पर बाकी नहीं।';
+    }
+    return customers.map(({ name, balance }) => spoken
+      ? `${nameForReply(name, lang)} ${money(balance)}`
+      : `${name}, ${money(balance)} ${en ? 'rupees' : 'रुपये'}`).join(spoken ? ' ' : en ? '. ' : '। ');
+  }
+
+  const period = PERIOD_NAMES[lang][kind];
+  const credit = `${amount(report.credit)} ${en ? 'credit' : 'उधार'}`;
+  const payment = `${amount(report.payment)} ${en ? 'paid' : 'जमा'}`;
+  const entries = `${count} ${spoken && !en ? 'एंट्री' : count === 1 ? 'entry' : 'entries'}`;
+  return spoken ? `${period} ${credit} ${payment} ${entries}` : `${period}: ${credit}, ${payment}, ${entries}`;
+}
+
 const TEMPLATES = {
   hi: {
     opening: ({ name, amount, balance, isNew }) =>
@@ -37,6 +71,8 @@ const TEMPLATES = {
     confirmOpening: ({ name, amount, newAccount }) => newAccount
       ? `${name} का ${money(amount)} रुपये पुराना बकाया है। नया खाता खोलूं? हां या नहीं बोलिए।`
       : `${name} के खाते में ${money(amount)} रुपये पुराना बकाया जोड़ूं? हां या नहीं बोलिए।`,
+    summary: (data) => summaryReply('hi', data),
+    incompleteLedger: () => 'कुछ एंट्री नहीं पढ़ पाया। हिसाब अधूरा है।',
     credit: ({ name, amount, balance, isNew }) =>
       `${isNew ? `${name} का नया खाता खोला। ` : ''}${name} के खाते में ${money(amount)} रुपये उधार लिख दिया। ${balanceLine('hi', name, balance)}`,
     payment: ({ name, amount, balance }) =>
@@ -90,6 +126,8 @@ const TEMPLATES = {
       `${isNew ? `Opened a new account for ${name}. ` : ''}Old balance of ${money(amount)} rupees added for ${name}. ${balanceLine('en', name, balance)}`,
     confirmOpening: ({ name, amount, newAccount }) =>
       `Old balance of ${money(amount)} rupees for ${name}. ${newAccount ? 'Open a new account' : 'Add it to the existing account'}? Say yes or no.`,
+    summary: (data) => summaryReply('en', data),
+    incompleteLedger: () => 'Some entries could not be read. The ledger is incomplete.',
     credit: ({ name, amount, balance, isNew }) =>
       `${isNew ? `Opened a new account for ${name}. ` : ''}Wrote ${money(amount)} rupees credit for ${name}. ${balanceLine('en', name, balance)}`,
     payment: ({ name, amount, balance }) =>
@@ -177,4 +215,4 @@ function reminderText(lang, { name, balance, shop, payUrl, entries = [] }) {
   return lines.join('\n');
 }
 
-module.exports = { reply, shortReply, reminderText, money, LANGS };
+module.exports = { reply, shortReply, summaryReply, reminderText, money, LANGS };

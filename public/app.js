@@ -437,6 +437,10 @@
       showReminder();
       return;
     }
+    if (result.action === 'summary') {
+      showCard({ state: 'summary', summary: result.summary });
+      return;
+    }
     const customer = result.action === 'balance' && state.ledger
       && state.ledger.customers.find((c) => c.name === result.focus);
     // An answer, not an entry: never 'final', whose card carries an undo button.

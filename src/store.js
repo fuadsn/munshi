@@ -55,6 +55,7 @@ class Ledger {
     this.file = file;
     this.customers = new Map();
     this.entries = [];
+    this.skippedEntries = false;
     this.nextId = 1;
     this.demo = false;
     this.memory = cleanMemory(null);
@@ -99,6 +100,7 @@ class Ledger {
       if (!ok) continue;
       this.entries.push({ id: e.id, key: e.key, type: e.type, paise: e.paise, heard: text(e.heard, 200), lang: text(e.lang, 5), at: text(e.at, 40) });
     }
+    this.skippedEntries = this.entries.length !== data.entries.length;
     this.nextId = this.entries.reduce((max, e) => Math.max(max, e.id), 0) + 1;
     this.demo = Boolean(data.demo);
     this.memory = cleanMemory(data.memory);
@@ -177,6 +179,7 @@ class Ledger {
   reset() {
     this.customers.clear();
     this.entries = [];
+    this.skippedEntries = false;
     this.nextId = 1;
     this.demo = false;
     this.memory = cleanMemory(null);

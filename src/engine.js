@@ -13,7 +13,8 @@
  */
 
 const { parseUtterance, INTENTS } = require('./parser');
-const { reply, shortReply, reminderText, LANGS } = require('./replies');
+const { reply, shortReply, summaryReply, reminderText, LANGS } = require('./replies');
+const { shopSummary } = require('./hisaab');
 const { Ledger } = require('./store');
 const { nameForReply } = require('./translit');
 
@@ -252,6 +253,18 @@ function handleUtterance(input, ledger) {
   let frame = understood.frame;
   uncertain ||= frame.uncertain === true;
   why = [...(frame.why || [])];
+
+  // A shop question supersedes even a pending confirmation or correction.
+  if (frame.summary) {
+    // Keep the legacy total response for a damaged book. Showing a precise
+    // figure after restore rejected transactions could understate a balance.
+    if (ledger.skippedEntries) return done('total', 'incompleteLedger', {}, { heard });
+    const summary = shopSummary(ledger, frame.summary);
+    return {
+      ...done('summary', 'summary', summary, { heard }),
+      summary, short: summaryReply(lang, summary, true),
+    };
+  }
 
   const readBack = (entry) => {
     why.push('low speech confidence → read back before writing');

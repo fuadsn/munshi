@@ -310,6 +310,78 @@ function applyCorrection(tokens) {
   return null;
 }
 
+// Match the whole question, before looking for a name or an amount. In
+// particular, "top 3 baaki" is a ranking, never a ₹3 credit to "Top".
+const PERIODS = [
+  ['today', ['aaj', 'आज', 'today', 'todays']],
+  ['yesterday', ['kal', 'कल', 'yesterday', 'yesterdays']],
+  ['week', ['is hafte', 'इस हफ्ते', 'इस सप्ताह', 'this week']],
+  ['month', ['is mahine', 'is maheene', 'इस महीने', 'this month']],
+];
+const ACTIVITY = [
+  /^(?:(?:ka )?hisaa?b|(?:का )?हिसाब|summary|how much came in)$/,
+  /^kitna (?:udhaa?r gaya|aaya|jama hua)$/,
+  /^कितना (?:उधार गया|आया|जमा हुआ)$/,
+];
+const SHOP_QUESTIONS = Object.entries({
+  overdue: [
+    /^who (?:has not|hasnt) paid in a while$/,
+    /^kiska purana baa?ki(?: hai)?$/,
+    /^किसका पुराना बाकी(?: है)?$/,
+  ],
+  top: [
+    /^who owes (?:the )?most$/,
+    /^(?:sabse [zj]yaa?da kiska baa?ki|kaun sabse [zj]yaa?da udhaa?r (?:mein|me))(?: hai)?$/,
+    /^(?:सबसे ज्यादा किसका बाकी|सबसे ज्यादा उधार किसका|कौन सबसे ज्यादा उधार में)(?: है)?$/,
+  ],
+  outstanding: [
+    /^(?:what is )?(?:the )?total outstanding$/,
+    /^(?:kul|total) (?:kitna (?:baa?ki|udhaa?r)|udhaa?r kitna)(?: hai)?$/,
+    /^sab ?ka (?:milake|milakar) kitna baa?ki(?: hai)?$/,
+    /^(?:कुल|टोटल) कितना (?:बाकी|उधार)(?: है)?$/,
+    /^सब ?का मिलाकर कितना बाकी(?: है)?$/,
+  ],
+});
+
+function summaryKind(tokens) {
+  // normalizeText has already folded apostrophes, nukta and native digits.
+  const s = tokens.join(' ').replace(/^please /, '').replace(/^(?:show me|tell me) /, '')
+    .replace(/(?: (?:please|batao|dikhao|बताओ|दिखाओ))+$/, '');
+  const ranking = s.match(/^(?:the )?(?:top|टॉप) (?:3|three|teen|तीन|थ्री)(?: (.+))?$/);
+  if (ranking && (!ranking[1] || /^(?:balances|customers|outstanding(?: balances| customers)?)$/.test(ranking[1]) ||
+      /^(?:baa?ki|बाकी|udhaa?r|उधार)(?: (?:hai|hain|है|हैं|wale|वाले|customers))?$/.test(ranking[1]))) return 'top';
+  for (const [kind, patterns] of SHOP_QUESTIONS) {
+    if (patterns.some(pattern => pattern.test(s))) return kind;
+  }
+  if (s === 'kitna jama hua' || s === 'कितना जमा हुआ') return 'today';
+  for (const [kind, periods] of PERIODS) {
+    for (const period of periods) {
+      if (s === period && (kind === 'week' || kind === 'month' || s === 'yesterday')) return kind;
+      const activity = s.startsWith(period + ' ') ? s.slice(period.length + 1)
+        : s.endsWith(' ' + period) ? s.slice(0, -period.length - 1) : '';
+      if (activity && ACTIVITY.some(pattern => pattern.test(activity))) return kind;
+    }
+  }
+  return null;
+}
+
+// A rank with extra words or another limit is still a question. Do not let
+// the fallback entry parser charge an account called Top for the list size.
+function parseSummary(tokens) {
+  const summary = summaryKind(tokens);
+  const otherRanking = !summary && tokens.some((word, i) => {
+    if (word !== 'top' && word !== 'टॉप') return false;
+    const limit = tokens[i + 1], item = tokens[i + 2];
+    return item && (isDigits(limit) || isNumberWord(limit) || limit === 'थ्री') &&
+      (L.matches(L.BALANCE, item) || L.matches(L.CREDIT_STRONG, item) || item === 'balances');
+  });
+  if (!summary && !otherRanking) return null;
+  return {
+    intent: INTENTS.TOTAL, summary, name: null, amount: null, full: false, isQuestion: true, asksTotal: true,
+    tokens, unknown: [], conflicts: [], why: [`'${tokens.join(' ')}' → ${summary || 'shop'} summary`],
+  };
+}
+
 /**
  * @param {string} text  what the speech recogniser heard
  * @param {{expectAmount?: boolean}} [opts]  set when the app has just asked "how much?"
@@ -319,7 +391,8 @@ function parseUtterance(text, opts = {}) {
   // "Has Ramesh paid in full?" asks about the book. It must not change it.
   const endsAsQuestion = /[?？]\s*["'”’)]*\s*$/.test(String(text || ''));
   const correction = applyCorrection(heard);
-  const frame = parseTokens(correction ? correction.tokens : heard, opts, endsAsQuestion);
+  const tokens = correction ? correction.tokens : heard;
+  const frame = parseSummary(tokens) || parseTokens(tokens, opts, endsAsQuestion);
   frame.tokens = heard;
   frame.correction = correction
     ? { marker: correction.marker, from: correction.from, last: correction.last }

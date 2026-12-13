@@ -1,6 +1,6 @@
 /* The big entry card: the entry forms as you speak, then it is written.
  * window.MunshiCard = { render(container, model), tick(), chime(kind), clear(container) }
- * model = { state ('listening' | 'forming' | 'provisional' | 'final' | 'asking' | 'answer' | 'remind' | 'error'), name, amount, type, why, timingMs, learned, question, live, graceMs?, reminder? }
+ * model = { state ('listening' | 'forming' | 'provisional' | 'final' | 'asking' | 'answer' | 'summary' | 'remind' | 'error'), name, amount, type, why, timingMs, learned, question, live, graceMs?, reminder?, summary? }
  * The undo button is <button data-action="undo">; app.js listens for it on the container. */
 (function () {
   'use strict';
@@ -12,6 +12,9 @@
       timing: (ms) => `सुना → लिखा ${ms} ms`, learned: 'सीखा', undo: 'वापस लें',
       errorText: 'माइक दबाकर दोबारा बोलिए।', credit: 'उधार', payment: 'जमा',
       remind: 'याद दिलाएं', send: 'WhatsApp पर भेजें', upi: 'UPI link जुड़ा है',
+      titles: { today: 'आज का हिसाब', yesterday: 'कल का हिसाब', week: 'इस हफ्ते का हिसाब', month: 'इस महीने का हिसाब',
+        outstanding: 'दुकान का हिसाब', top: 'सबसे ज़्यादा बाकी', overdue: '30 दिन या ज़्यादा से जमा नहीं' },
+      entries: 'एंट्री', customers: 'ग्राहक', customer: 'ग्राहक', due: 'कुल बाकी', oldDue: 'पुराना बाकी', paid: 'जमा',
     },
     en: {
       listening: 'Listening…', forming: 'Listening…', provisional: 'Writing · say it again to change',
@@ -19,6 +22,9 @@
       timing: (ms) => `heard → written ${ms} ms`, learned: 'learned', undo: 'Undo',
       errorText: 'Tap the mic and say it again.', credit: 'Credit', payment: 'Payment',
       remind: 'Reminder', send: 'Send on WhatsApp', upi: 'UPI link included',
+      titles: { today: 'Today’s summary', yesterday: 'Yesterday’s summary', week: 'This week', month: 'This month',
+        outstanding: 'Shop total', top: 'Largest balances', overdue: 'No payment in 30+ days' },
+      entries: 'Entries', customers: 'Customers', customer: 'Customer', due: 'Outstanding', oldDue: 'Overdue', paid: 'Paid',
     },
   };
   const DEFAULT_GRACE_MS = 3000; // ponytail: guess until app.js passes model.graceMs
@@ -66,10 +72,52 @@
     node.hidden = !text;
   }
 
+  // A report has no entry controls. Rebuild the normal skeleton on the
+  // next turn so a previous entry's undo or reminder link cannot linger.
+  function renderSummary(container, report, w) {
+    clear(container);
+    container.classList.add('mc');
+    container.dataset.state = 'summary';
+    const title = el('h3', 'mc-question');
+    title.textContent = w.titles[report.kind];
+    title.style.color = 'var(--brand)';
+    container.append(title);
+
+    function row(label, value, color) {
+      const line = el('p', 'mc-who');
+      line.style.justifyContent = 'space-between';
+      const key = el('span', 'mc-question');
+      key.textContent = label;
+      const number = el('span', 'mc-name');
+      number.textContent = value;
+      number.style.fontVariantNumeric = 'tabular-nums';
+      if (color) number.style.color = color;
+      line.append(key, number);
+      container.append(line);
+    }
+    if (report.customers?.length === 1) {
+      const [customer] = report.customers;
+      row(w.customer, customer.name);
+      row(w.answer, rupees(customer.balance));
+    } else if (report.customers?.length) {
+      for (const customer of report.customers) {
+        row(customer.name, rupees(customer.balance));
+      }
+    } else if (report.kind === 'outstanding' || report.customers) {
+      row(report.kind === 'overdue' ? w.oldDue : w.due, rupees(report.total ?? 0));
+      row(w.customers, report.count ?? 0);
+    } else {
+      row(w.credit, rupees(report.credit), 'var(--credit)');
+      row(w.paid, rupees(report.payment), 'var(--paid)');
+      row(w.entries, report.count);
+    }
+  }
+
   function render(container, model) {
     if (!container || !model) return;
     const w = words();
     const state = model.state || 'listening';
+    if (state === 'summary') return renderSummary(container, model.summary, w);
     const parts = container._mc && container.contains(container._mc.undo) ? container._mc : (container._mc = skeleton(container));
     const before = container.dataset.state;
     container.dataset.state = state;
