@@ -12,7 +12,6 @@
   $('bTypeSlot').append($('typing'));
   $('bTypeSlot').before($('notice'));
   $('bExtra').append($('speakToggle').closest('label'));
-  const hf = $('handsFreeRow'); if (hf) $('bExtra').append(hf);
   $('typing').open = true;
   $('bDrawerBody').append($('shopSettings'));
   $('shopSettings').open = true;

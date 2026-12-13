@@ -1,22 +1,21 @@
 /* Hands-free: "Munshi, Ramesh ko do sau udhaar", with both hands full.
- * The offline ear (ear-vosk.js) listens all the time, on this device: no audio
- * is sent anywhere. Only a sentence that begins with the wake word is passed on,
- * without the wake word; everything else said nearby is ignored. That is the
- * crowd filter: talk at the counter without "Munshi" is never written.
+ * The offline ear (ear-vosk.js) waits on this device. No audio leaves it
+ * while waiting. The wake word alone opens the normal mic. Words after it
+ * in the same breath go to the engine for confirmation.
  *
- * window.MunshiHandsFree = { start(handlers), stop(), on }
- *   handlers: onSentence(text, { level, confidence }), onPartial(text),
- *             onChange(on, error), entryIn(text) -> the whole entry in text, or null
+ * window.MunshiHandsFree = { start(handlers), pause(), resume(), stop(), on }
+ *   handlers: onWake(info), onSentence(text, { level, confidence }), onPartial(text),
+ *             onChange(on, error, status), canListen(), entryIn(text) -> entry or null
  */
 (() => {
   'use strict';
 
-  // The wake word as the Vosk Hindi model writes it (मुंशी; मुन्शी/मुंसी just in
+  // The wake word as the Vosk Hindi model writes it (मुंशी or मुँशी; मुन्शी/मुंसी just in
   // case), an optional "जी", and the romanised forms. The sentence starts there:
   // in a crowd Vosk can run a neighbour's last words into the front of it.
   // ponytail: a plain text match, no keyword spotter; misheard wake words are missed, not guessed.
   // Smoke check (macOS Lekha voice, crowd behind): 3 of 4 came out मुंशी / मुंशी जी, one मंशा.
-  const WAKE = /(?:^|\s)(?:मुंशी|मुन्शी|मुंसी|मुनशी|मंशा|munshi)(?:\s?(?:जी|ji))?(?=\s|$|[,।])[\s,।]*/i;
+  const WAKE = /(?:^|\s)(?:मुंशी|मुँशी|मुन्शी|मुंसी|मुनशी|मंशा|munshi)(?:\s?(?:जी|ji))?(?=\s|$|[,।.!?])[\s,।.!?]*/i;
 
   let on = false;
   let handlers = {};
@@ -34,60 +33,84 @@
   // the wake word hold a whole entry (handlers.entryIn) that stays put this
   // long, that entry is taken and the rest of the utterance is cut off.
   const COMMIT_AFTER_MS = 250;
-  let timer = null;
-  let woke = false;
-  let taken = null;
+  const WAKE_ALONE_MS = 1200;
+  // "on" is the owner's choice. A session only lives while Vosk owns the mic.
+  // stop() on the offline ear flushes a final, possibly after the next start.
+  let session = null;
+
+  function pause() {
+    const s = session;
+    if (!s) return;
+    session = null;
+    clearTimeout(s.timer);
+    if (s.started) ear().stop();
+    if (on) tell('onChange', true, null, 'paused');
+  }
+
+  function stop(err) {
+    const preparing = session && !session.started;
+    on = false;
+    pause();
+    tell('onChange', false, err, err && preparing ? 'failed' : 'off');
+  }
+
+  async function resume() {
+    if (!on || session || document.hidden) return;
+    const s = session = { started: false, timer: null, woke: false, alone: false };
+    const fail = (err) => { if (session === s) stop(err); };
+
+    // Partials and the final are revisions of one utterance. A final "Munshi"
+    // keeps the original deadline. More words or a retraction cancel it.
+    function hear(text, info, final) {
+      if (session !== s || document.hidden) return;
+      const rest = afterWake(text);
+      if (rest === '' && s.alone) return;
+      clearTimeout(s.timer);
+      s.alone = rest === '';
+      if (rest === null) { s.woke = false; return; }
+      if (!s.woke) { s.woke = true; ear().markStart(); }
+      if (s.alone) {
+        s.timer = setTimeout(() => {
+          s.alone = s.woke = false;
+          if (session === s && !document.hidden) tell('onWake', info);
+        }, WAKE_ALONE_MS);
+      } else if (final) {
+        s.woke = false;
+        tell('onSentence', rest, info);
+      } else {
+        tell('onPartial', rest);
+        const entry = handlers.entryIn?.(rest);
+        if (entry) s.timer = setTimeout(() => {
+          if (session !== s || document.hidden) return;
+          s.woke = false;
+          ear().cut();
+          tell('onSentence', entry, info);
+        }, COMMIT_AFTER_MS);
+      }
+    }
+
+    tell('onChange', true, null, ear().status() === 'ready' ? 'starting' : 'loading');
+    try {
+      await ear().prepare();
+      if (session !== s || document.hidden) return;
+      s.started = true;
+      await ear().start({
+        continuous: true,
+        onPartial: (text, info) => hear(text, info, false),
+        onFinal: (text, info) => hear(text, info, true),
+        onError: fail,
+      });
+      if (session === s) tell('onChange', true, null, 'listening');
+    } catch (err) { fail(err); }
+  }
 
   function start(h) {
     if (h) handlers = h;
-    if (on || !ear()) return;
+    if (!ear()) return;
     on = true;
-    woke = false;
-    tell('onChange', true);
-    ear().start({
-      continuous: true,
-      onPartial: (text, { level } = {}) => {
-        const rest = afterWake(text);
-        if (rest === null || !on) return;
-        if (!woke) { woke = true; ear().markStart(); }
-        if (rest) tell('onPartial', rest);
-        const entry = handlers.entryIn ? handlers.entryIn(rest) : null;
-        clearTimeout(timer);
-        if (entry && entry !== taken) {
-          timer = setTimeout(() => {
-            if (!on) return;
-            woke = false;
-            taken = entry; // one utterance, one write, even if a stale partial repeats it
-            setTimeout(() => { if (taken === entry) taken = null; }, 1500);
-            ear().cut();
-            tell('onSentence', entry, { level, confidence: null });
-          }, COMMIT_AFTER_MS);
-        }
-      },
-      onFinal: (text, info) => {
-        clearTimeout(timer);
-        woke = false;
-        // After stop() (page hidden, mic tapped) a half sentence is never written.
-        if (!on) return;
-        const rest = afterWake(text);
-        if (rest) tell('onSentence', rest, info || {});
-        else console.debug('[munshi] hands-free: no wake word, ignored:', text);
-      },
-      onError: (err) => { on = false; tell('onChange', false, err); },
-    });
+    if (document.hidden || (handlers.canListen && !handlers.canListen())) tell('onChange', true, null, 'paused');
+    else resume();
   }
 
-  function stop() {
-    if (!on) return;
-    on = false;
-    clearTimeout(timer);
-    ear().stop();
-    tell('onChange', false);
-  }
-
-  // Never listen from a phone in a pocket or a tab in the background.
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-  addEventListener('pagehide', stop);
-
-  window.MunshiHandsFree = { start, stop, afterWake, get on() { return on; } };
+  window.MunshiHandsFree = { start, pause, resume, stop, afterWake, get on() { return on; } };
 })();

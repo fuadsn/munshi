@@ -51,6 +51,11 @@
       <div class="b-say" id="bSay" aria-live="polite"></div>
       <div id="bTypeSlot"></div>
       <div class="b-pillrow" id="bPill"></div>
+      <label class="b-wake" id="handsFreeRow" hidden>
+        <input type="checkbox" role="switch" id="handsFreeToggle" aria-labelledby="handsFreeLabel" aria-describedby="handsFreeStatus">
+        <span id="handsFreeLabel" data-i18n="handsFree"></span>
+        <span id="handsFreeStatus" role="status" data-i18n="handsFreeOff"></span>
+      </label>
     </div>
   </div>
   <dialog class="b-drawer" id="bDrawer"><div class="b-drawer-in"><div class="b-drawer-top"><h2 id="bDrawerTitle">Dukaan aur UPI</h2><button type="button" class="b-link" id="bDrawerClose" style="color:#7e1a12">✕</button></div><div class="b-extra" id="bExtra"></div><div id="bDrawerBody"></div></div></dialog>
@@ -81,11 +86,6 @@
           <span class="sr-only" id="micLabel"></span>
         </button>
         <p class="mic-status" id="micStatus" aria-live="polite"></p>
-        <label class="toggle handsfree" id="handsFreeRow" hidden>
-          <input type="checkbox" id="handsFreeToggle">
-          <span data-i18n="handsFree"></span>
-        </label>
-        <p class="handsfree-status" id="handsFreeStatus" role="status" hidden></p>
       </div>
 
       <section id="entryCard" class="mc"></section>

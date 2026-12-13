@@ -162,6 +162,7 @@
     el.micStatus.textContent = status;
     el.micLabel.textContent = state.listening ? t('tapToStop') : t('tapToSpeak');
     emit('mic', { listening: state.listening, busy: state.busy, ear: state.speech });
+    syncHandsFree();
   }
 
   function entryRow(entry, showName) {
@@ -553,8 +554,8 @@
   /** @param {object} [turn] the timing record of a spoken sentence */
   async function submitUtterance(text, alternatives, source, turn) {
     const clean = (text || '').trim();
-    // Set by the offline ear for the sentence it just heard (see isUnsure).
-    const uncertain = owner.uncertain && (source === 'voice' || source === 'handsfree');
+    // Even a high-confidence Vosk wake phrase must be read back before writing.
+    const uncertain = source === 'handsfree' || (source === 'voice' && owner.uncertain);
     owner.uncertain = false;
     if (!clean || state.busy) return;
     state.busy = true;
@@ -610,8 +611,9 @@
     // When the app asked a question, open the mic again for the answer,
     // but only if the person was already talking to it.
     // The owner may dismiss the question before the reply finishes.
-    const followUp = result.pending && source === 'voice' ? () => {
-      if (state.pending === result.pending && !state.listening && !state.busy) useMic();
+    const followUp = result.pending && (source === 'voice' || source === 'handsfree') ? () => {
+      if (source === 'handsfree' && !handsFree.on) return;
+      if (state.pending === result.pending && micAvailable()) useMic();
     } : null;
     if (turn) turn.stages.replyStart = now();
     // Say less when sure: the engine's two-word reply if it has one.
@@ -659,14 +661,29 @@
 
   // Stop the reply, and one about to start (the owner took the mic).
   function hush() {
+    speak.current = null;
     clearTimeout(speak.timer);
     speak.timer = null;
     if (synth) { synth.cancel(); }
   }
 
   function speak(text, onDone) {
+    // Hold the wake ear through the lead-in, every part and the final gap.
+    // A newer reply or a manual mic tap invalidates the old callback.
+    handsFree?.pause();
+    const reply = speak.current = { onDone };
     let called = false;
-    const once = () => { if (!called) { called = true; if (onDone) setTimeout(onDone, FOLLOW_UP_GAP_MS); } };
+    const once = () => {
+      if (called || speak.current !== reply) return;
+      called = true;
+      speak.timer = setTimeout(() => {
+        if (speak.current !== reply) return;
+        speak.current = null;
+        reply.onDone?.();
+        syncHandsFree();
+      }, FOLLOW_UP_GAP_MS);
+    };
+    clearTimeout(speak.timer);
     if (!synth || !state.speakOn || !text) { once(); return; }
     const langCode = t('speech');
     const { voice, known } = pickVoice(langCode);
@@ -676,7 +693,6 @@
       once();
       return;
     }
-    clearTimeout(speak.timer);
     const busy = synth.speaking || synth.pending;
     if (busy) synth.cancel();
     const parts = text.length > 140 ? text.replace(/([.?!।])\s+/g, '$1\n').split('\n').filter(Boolean) : [text];
@@ -688,14 +704,17 @@
       speak.timer = null;
       try {
         // Held here: Chrome drops an utterance nothing holds, cutting it off mid-word.
-        speak.current = parts.map((part, i) => {
+        reply.parts = parts.map((part, i) => {
           const utterance = new SpeechSynthesisUtterance(part);
           utterance.lang = langCode;
           if (voice) utterance.voice = voice;
           utterance.rate = 0.95;
           if (i === parts.length - 1) utterance.onend = once;
           // Stopped on purpose (the owner took the mic): no follow-up.
-          utterance.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') once(); };
+          utterance.onerror = (e) => {
+            if (e.error === 'interrupted' || e.error === 'canceled') reply.onDone = null;
+            if (i === parts.length - 1 || !synth.pending) once();
+          };
           synth.speak(utterance);
           return utterance;
         });
@@ -1086,6 +1105,7 @@
   }
 
   function startListening() {
+    if (document.hidden) return;
     if (!SpeechRecognition && state.speech !== 'offline' && state.speech !== 'stream') {
       showNotice(t('micUnsupported'));
       el.typing.open = true;
@@ -1093,7 +1113,8 @@
       return;
     }
     if (state.listening) { stopListening(); return; }
-    if (state.busy) return;
+    if (state.busy || state.recognition) return;
+    handsFree?.pause();
     hush();
     showNotice('');
 
@@ -1138,7 +1159,7 @@
       if (event.error === 'phrases-not-supported' && !phrasesOff) {
         phrasesOff = true;
         failed = true;
-        setTimeout(() => { if (!state.listening && !state.busy) startListening(); }, 300);
+        setTimeout(() => { if (micAvailable()) startListening(); }, 300);
         return;
       }
       // The browser has no working speech service here: hand over to the server's.
@@ -1172,6 +1193,7 @@
     } catch (_) {
       state.recognition = null;
       showNotice(t('micBlocked'));
+      syncHandsFree();
     }
   }
 
@@ -1259,7 +1281,7 @@
 
   // After a sentence: close the mic (phones) or keep it ready for a while.
   function restMic() {
-    if (isPhone) releaseMic();
+    if (isPhone || document.hidden) releaseMic();
     else releaseMicLater(MIC_WARM_MS);
   }
 
@@ -1387,9 +1409,11 @@
 
   /** @param {boolean} [again] true when the app reopens the mic by itself after a false start */
   async function startRecording(again) {
+    if (document.hidden) return;
     if (state.listening) { stopRecording(true); return; }
     if (state.busy || state.opening) return;
     if (again !== true) autoRetries = 0;
+    handsFree?.pause();
     hush();
     showNotice('');
     warmServer();
@@ -1404,7 +1428,9 @@
       return;
     } finally {
       state.opening = false;
+      if (!stream) syncHandsFree();
     }
+    if (document.hidden) { releaseMic(); return; }
 
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
       .find((m) => MediaRecorder.isTypeSupported(m)) || '';
@@ -1415,6 +1441,7 @@
       releaseMic();
       showNotice(t('micBlocked'));
       el.typing.open = true;
+      syncHandsFree();
       return;
     }
     const rec = {
@@ -1575,8 +1602,6 @@
 
   // The mic button: record for the server, or use the browser's speech engine.
   function useMic() {
-    // A tap on the mic means "this one sentence, by hand": hands-free gives the mic up.
-    if (window.MunshiHandsFree && window.MunshiHandsFree.on) window.MunshiHandsFree.stop();
     if (navigator.onLine === false || state.speech === 'offline') state.speech = chooseSpeech();
     if (state.speech === 'server') startRecording();
     else startListening();
@@ -1651,7 +1676,7 @@
   });
   el.speakToggle.addEventListener('change', () => {
     state.speakOn = el.speakToggle.checked;
-    if (!state.speakOn) hush();
+    if (!state.speakOn) { hush(); syncHandsFree(); }
   });
 
   // "Your shop": a name set here wins over the server's.
@@ -1878,16 +1903,39 @@
   // ---------- hands-free (handsfree.js): "Munshi …", heard on this device ----------
   const handsFree = window.MunshiHandsFree;
   const ear = window.MunshiOfflineEar;
-  if (handsFree && ear && window.Worker && window.WebAssembly) {
+  const WAKE_KEY = 'munshi.handsFree';
+
+  function micAvailable() {
+    return !document.hidden && !settingUp && !speak.current && !state.busy &&
+      !state.opening && !state.recognition && !state.recorder && !state.listening;
+  }
+
+  function syncHandsFree() {
+    if (!handsFree?.on) return;
+    if (micAvailable()) handsFree.resume();
+    else handsFree.pause();
+  }
+
+  function initHandsFree() {
+    if (!handsFree || !ear || !window.Worker || !window.WebAssembly) return;
     const toggle = $('handsFreeToggle');
     const status = $('handsFreeStatus');
-    const show = (key) => { status.hidden = !key; status.textContent = key ? t(key) : ''; };
+    const labels = { off: 'handsFreeOff', failed: 'handsFreeFailed', loading: 'handsFreeLoading', starting: 'handsFreeStarting',
+      listening: 'handsFreeOn', paused: 'handsFreePaused' };
     $('handsFreeRow').hidden = false;
+    toggle.checked = false;
     const handlers = {
-      onChange: (on, err) => {
+      canListen: micAvailable,
+      onChange: (on, err, phase) => {
+        if (phase === 'paused') micOffAt = now();
         toggle.checked = on;
-        show(on ? 'handsFreeOn' : null);
-        if (err) showNotice(t(err.name === 'NotAllowedError' ? 'micBlocked' : 'micMissing'));
+        status.dataset.i18n = labels[phase];
+        status.textContent = t(labels[phase]);
+        if (err && phase !== 'failed') showNotice(t(err.name === 'NotAllowedError' ? 'micBlocked' : 'micMissing'));
+      },
+      onWake: ({ level } = {}) => {
+        if (voiceBand(level) === 'far') { ignoreFarVoice(); return; }
+        if (micAvailable()) useMic();
       },
       onPartial: (text) => { if (!state.busy) showExchange(text, '', true); },
       // The shortest start of the words that already makes the whole entry they
@@ -1902,24 +1950,44 @@
         }
         return text;
       },
-      onSentence: (text, { level, confidence } = {}) => {
-        const band = voiceBand(level);
-        if (band === 'far') { ignoreFarVoice(); return; }
+      onSentence: (text, { level } = {}) => {
+        if (!micAvailable()) return;
+        if (voiceBand(level) === 'far') { ignoreFarVoice(); return; }
         owner.heard = level;
-        owner.uncertain = band === 'uncertain' || isUnsure(confidence);
         const turn = newTurn('handsfree');
         turn.stages.speechEnd = now();
         submitUtterance(text, [], 'handsfree', turn);
       },
     };
+    let tapped = false;
     toggle.addEventListener('change', () => {
-      if (!toggle.checked) { handsFree.stop(); show(null); return; }
-      stopListening();
-      cancelRecording();
-      show(ear.status() === 'ready' ? 'handsFreeOn' : 'handsFreeLoading');
-      ear.prepare().then(() => { if (toggle.checked) handsFree.start(handlers); },
-        () => { toggle.checked = false; show(null); showNotice(t('serverError')); });
+      tapped = true;
+      try { localStorage.setItem(WAKE_KEY, String(toggle.checked)); } catch (_) { /* private mode */ }
+      if (toggle.checked) { showNotice(''); handsFree.start(handlers); }
+      else handsFree.stop();
     });
+
+    function suspend() {
+      if (speak.current) speak.current.onDone = null;
+      if (!handsFree.on) return;
+      handsFree.pause();
+      state.recognition?.abort();
+      cancelRecording();
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) suspend();
+      else syncHandsFree();
+    });
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', syncHandsFree);
+
+    // A remembered preference alone must never start a download or prompt.
+    try {
+      if (localStorage.getItem(WAKE_KEY) !== 'true' || ear.status() !== 'ready') return;
+      navigator.permissions.query({ name: 'microphone' }).then(({ state }) => {
+        if (!tapped && state === 'granted') handsFree.start(handlers);
+      }).catch(() => {}); // No microphone permission query: wait for a tap.
+    } catch (_) { /* storage or permission query unavailable */ }
   }
 
   if (synth && typeof synth.addEventListener === 'function') {
@@ -1982,6 +2050,7 @@
     state.lang = LANGS.includes(saved) ? saved : (data && LANGS.includes(data.defaultLang) ? data.defaultLang : 'hi');
     const firstRun = onboarding?.needed(SHOP_KEY, state.ledger?.summary.entryCount || state.store?.entries?.length);
     renderStaticText();
+    initHandsFree();
     if (firstRun) openSetup();
     renderLedger();
     if (firstRun) return;
