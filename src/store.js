@@ -204,6 +204,9 @@ class Ledger {
   resolve(name) {
     const exact = this.findCustomer(name);
     if (exact) return exact;
+    // "Ramesh's", "rameshes udhaar": the owner's form of a known name.
+    const bare = String(name || '').replace(/(?:['’]s|es|s)$/i, '');
+    if (bare && bare !== name && this.findCustomer(bare)) return this.findCustomer(bare);
     const words = normalizeText(name || '').split(' ').filter(Boolean);
     if (!words.length) return null;
 

@@ -290,7 +290,8 @@ const STOPWORDS = wordClass(
 // "Ramesh ke udhaar se 100 cut karo": take money off the balance, i.e. a payment.
 const REDUCE = wordClass(
   'cut kaat kaato kaatna katna kato kat katt katauti katoti katwa kam ghata ghatao ghatana ghatado minus reduce deduct subtract off less ' +
-  'कट काट काटो काटना कटौती कटवा कम घटा घटाओ घटाना माइनस',
+  'clear clr hatao hata hatado hatana remove maaf maf ' +
+  'कट काट काटो काटना कटौती कटवा कम घटा घटाओ घटाना माइनस हटा हटाओ हटाना माफ क्लियर',
 );
 
 module.exports = {

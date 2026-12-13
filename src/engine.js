@@ -78,7 +78,9 @@ function cleanPending(pending) {
   const out = {};
   const text = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : null);
   // 'entry' is a yes/no check on a whole entry before it is written.
-  if (['name', 'amount', 'type', 'confirm', 'entry'].includes(pending.ask)) out.ask = pending.ask;
+  if (['name', 'amount', 'type', 'confirm', 'entry', 'again'].includes(pending.ask)) out.ask = pending.ask;
+  // How many times this question was asked again after an answer we did not get.
+  if (Number.isSafeInteger(pending.tries) && pending.tries > 0 && pending.tries < 5) out.tries = pending.tries;
   const allowed = out.ask === 'confirm' || out.ask === 'name' ? CONFIRMABLE : ENTRY_INTENTS;
   if (allowed.has(pending.intent)) out.intent = pending.intent;
   if (text(pending.name)) out.name = text(pending.name);
@@ -200,6 +202,14 @@ function answerToCheck(frame, pending) {
   return frame.name || frame.intent ? frame : null;
 }
 
+// The question to ask again when its answer was not understood.
+function askAgain(p) {
+  if (p.ask === 'amount') return ['askAmount', { name: p.name }];
+  if (p.ask === 'name') return [p.intent === INTENTS.BALANCE ? 'askWhose' : 'askName', {}];
+  if (p.ask === 'type' && p.name && p.amount) return ['askType', { name: p.name, amount: p.amount }];
+  return null;
+}
+
 function handleUtterance(input, ledger) {
   const lang = LANGS.includes(input && input.lang) ? input.lang : 'hi';
   let uncertain = input?.uncertain === true;
@@ -223,11 +233,20 @@ function handleUtterance(input, ledger) {
   let why = [];
   let learned = null;
   const done = (action, key, data = {}, extra = {}) => {
-    // Carry low confidence through missing slots and name disambiguation.
-    if (uncertain && extra.pending) extra.pending = { ...extra.pending, uncertain: true };
+    // Carry low confidence through missing slots and name disambiguation (below).
     // Sentences we could not understand are kept, so the shop's way of
     // talking can be studied and taught later.
     if (action === 'unknown' && candidates.length) ledger.remember('unparsed', { heard: extra.heard || candidates[0] });
+    // Not understood: ask again (the same question if one was open), twice, before the example sentence.
+    const tries = (pending && pending.tries) || 0;
+    if (action === 'unknown' && tries < 2) {
+      const asked = pending && askAgain(pending);
+      action = 'ask';
+      key = 'again';
+      data = { q: asked ? reply(lang, asked[0], spoken(asked[1])) : '' };
+      extra = { heard: extra.heard, pending: { ...(pending || { ask: 'again' }), tries: tries + 1 } };
+    }
+    if (uncertain && extra.pending) extra.pending = { ...extra.pending, uncertain: true };
     return build(action, key, data, extra);
   };
   const build = (action, key, data, extra) => ({
@@ -294,7 +313,7 @@ function handleUtterance(input, ledger) {
   // "cancel" while a question is open drops the question. It never deletes a
   // saved entry. ("galat" in answer to a yes/no question is a plain no.)
   const yesNo = pending && (pending.ask === 'confirm' || pending.ask === 'entry');
-  if (pending && frame.intent === INTENTS.UNDO && !(yesNo && frame.no)) {
+  if (pending && pending.ask !== 'again' && frame.intent === INTENTS.UNDO && !(yesNo && frame.no)) {
     why.push('open question dropped; saved entries untouched');
     return done('cancelled', 'cancelled', {}, { heard });
   }
@@ -560,6 +579,8 @@ function handleUtterance(input, ledger) {
     });
   }
 
+  // "Ramesh ke udhaar se 50 na kaatna": told not to, so nothing is written.
+  if (frame.negated && name) return done('negated', 'negated', {}, { heard });
   if (name && amount) {
     const known = account ? account.name : name;
     // One word we do not know ("karza"): the answer will teach us what it means.
