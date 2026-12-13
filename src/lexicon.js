@@ -27,7 +27,7 @@ function matches(cls, token) {
 
 const CURRENCY = wordClass(
   'rupaye rupay rupaya rupiya rupiye rupaiye rupees rupee rs inr bucks ' +
-  'रुपये रुपए रुपया रुपयों रुपे रुपय रूपये रूपए रूपया रुपीस रुपीज',
+  'रुपये रुपए रुपया रुपयों रुपे रुपय रूपये रूपए रूपया रूपी रुपी रुपीस रुपीज़ रूपीज़',
   ['രൂപ'],
 );
 
@@ -194,8 +194,8 @@ const NEGATION = wordClass('nahi nahin not never didn hasn doesn wasn don mat �
 // Units: "2 kilo chawal" is a quantity of goods, never an amount of money.
 const UNIT = wordClass(
   'kilo kilos kg kgs kilogram kilograms gram grams gm gms gram litre liter litres liters ltr ml packet packets ' +
-  'pack packs packet dozen darjan piece pieces pc pcs bori bag bags bottle bottles botal dabba dabbe dibba box ' +
-  'किलो केजी ग्राम लीटर पैकेट दर्जन बोरी बोतल डब्बा डिब्बा पीस',
+  'pack packs packet dozen darjan piece pieces pc pcs bori theli thaili bag bags bottle bottles botal dabba dabbe dibba box ' +
+  'किलो केजी ग्राम लीटर पैकेट दर्जन बोरी थैली बोतल डब्बा डिब्बा पीस',
 );
 // Words for goods themselves: "4 items", "do cheezein". Right after a bare
 // count they count goods; "200 ka saamaan" (with ka) is still money.

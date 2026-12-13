@@ -49,7 +49,7 @@ test('MunshiCore.handle matches the engine, snapshot and saved ledger across dem
   }
 });
 
-test('node scripts/build-core.js reproduces public/core.js byte for byte', (t) => {
+test('node scripts/build-core.js reproduces both browser bundles byte for byte', (t) => {
   // Isolate the output so a stale bundle or a failed build cannot change the working tree.
   const dir = fs.mkdtempSync(path.join(__dirname, '.build-core-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -59,9 +59,11 @@ test('node scripts/build-core.js reproduces public/core.js byte for byte', (t) =
     fs.cpSync(path.join(root, file), path.join(dir, file), { recursive: true });
   }
   execFileSync(process.execPath, ['scripts/build-core.js'], { cwd: dir });
-  const rebuilt = fs.readFileSync(path.join(dir, 'public/core.js'));
-  assert.ok(rebuilt.equals(fs.readFileSync(path.join(root, 'public/core.js'))),
-    'public/core.js is stale. Run node scripts/build-core.js and commit the result.');
+  for (const file of ['public/core.js', 'public/pay-note.js']) {
+    const rebuilt = fs.readFileSync(path.join(dir, file));
+    assert.ok(rebuilt.equals(fs.readFileSync(path.join(root, file))),
+      file + ' is stale. Run node scripts/build-core.js and commit the result.');
+  }
 });
 
 test('GET /demo and GET / serve their respective HTML files', async (t) => {

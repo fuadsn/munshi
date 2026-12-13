@@ -18,6 +18,28 @@ Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon. Track: *
 
 **Live demo: https://munshi-ecru.vercel.app** (tap the mic and speak).
 
+## For judges: check it yourself
+
+| Open | What you see |
+|---|---|
+| [munshi-ecru.vercel.app](https://munshi-ecru.vercel.app) | Speak: "Ramesh ko 200 udhaar". It is written before you finish; "nahi nahi 300" fixes it |
+| [/proof](https://munshi-ecru.vercel.app/proof) | 270 hand-written sentences run live **in your browser** in about a second: wrong entries 0 |
+| [/demo](https://munshi-ecru.vercel.app/demo) | Measured speed of every sentence, against Wispr Flow's 700 ms line |
+| [/?setup=1](https://munshi-ecru.vercel.app/?setup=1) | The 30-second first-run setup: shop name, UPI QR scan, old balances by voice |
+
+**What it does**
+
+- **Written the moment you finish.** The engine runs in the browser, so there is no network wait. A sentence ending on "udhaar", "diye" or "jama" is written 0–3 ms after the last word, and the median across all test sentences is 2 ms (real Chrome, seeded harness in `test/e2e`). Late words still change it: "…nahi diya", "…nahi nahi 300".
+- **Never a wrong entry.** When unsure it asks instead of guessing: a new name ("naya khata kholun?"), two amounts, a range ("do teen sau"), a promise ("kal dega"), an unusual amount, or speech the recogniser was not sure of ("₹150 जमा — सही है?").
+- **Hindi, Hinglish and English**, Devanagari or romanised, in one sentence.
+- **Offline Hindi hearing** in the browser (Vosk, 44 MB, after a one-time download), and hands-free "Munshi, …" in that mode.
+- **Crowded shop:** noise and echo filtering on the mics Munshi opens, and a learned owner voice level, so quieter voices around the counter are ignored or read back.
+- **WhatsApp reminder with a UPI pay link:** "Ramesh ko yaad dilao". One scan of the shop's UPI QR sets it up.
+- **Shop answers by voice:** "aaj ka hisaab", "kul kitna baaki hai", "sabse zyada kiska baaki hai".
+- **Old balances by voice** ("Ramesh ka purana 500 baaki hai"), backup and restore, and a CSV for the accountant.
+- **iPhone:** recorded speech through Sarvam today; streaming through a key-holding relay with `?speech=stream` (opt-in until tested on a real iPhone).
+- **Wispr Flow:** text dictated into the typing box is written by itself, no Enter needed.
+
 ## Run it
 
 ```bash

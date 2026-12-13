@@ -229,7 +229,7 @@ function createApp(options) {
         if (body.dryRun && !stateless) {
           return sendJson(res, 200, withStorage(ledger, { ok: true, dryRun: true, heard: heard.transcript, timing }));
         }
-        const result = handleUtterance({ text: heard.transcript, lang, pending: body.pending, shopName: SHOP_NAME }, ledger);
+        const result = handleUtterance({ text: heard.transcript, lang, pending: body.pending, uncertain: body.uncertain, shopName: SHOP_NAME }, ledger);
         return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot(), timing }));
       }
 

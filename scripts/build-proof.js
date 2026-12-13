@@ -44,7 +44,7 @@ for (const set of ['sentences', 'heldout', 'fresh']) {
     if (expect.kind === 'ask') row.replay = originals.get(text);
     if (expect.kind === 'safe') {
       if (undo.has(text)) row.undo = true;
-      else row.allowed = plausible.get(text);
+      else row.allowed = expect.entries || plausible.get(text);
     }
     sentences.push(row);
   }

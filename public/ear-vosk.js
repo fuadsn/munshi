@@ -97,7 +97,10 @@
     if (!Array.isArray(words) || !words.length) return null;
     const near = [];
     words.forEach((w, i) => {
-      if (NUMBER.has(w.word) || /\d/.test(w.word)) { near.push(w.conf); if (i) near.push(words[i - 1].conf); }
+      if (NUMBER.has(w.word) || /\d/.test(w.word) || window.MunshiCore?.isNumberWord?.(w.word)) {
+        near.push(w.conf);
+        if (i) near.push(words[i - 1].conf);
+      }
     });
     const list = near.length ? near : words.map((w) => w.conf);
     return near.length ? Math.min(...list) : list.reduce((a, b) => a + b, 0) / list.length;

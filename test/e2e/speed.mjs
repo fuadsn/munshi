@@ -72,8 +72,16 @@ function installFake() {
     }
     async play(turn) {
       this.onspeechstart?.();
+      // Chrome can throttle timers in background targets. Report any drift
+      // without subtracting it from the app's measured latency.
+      turn.slip = 0;
+      const delayFor = async ms => {
+        const start = now();
+        await sleep(ms);
+        turn.slip = Math.max(turn.slip, now() - start - ms);
+      };
       for (const [delay, text] of turn.parts) {
-        await sleep(delay);
+        await delayFor(delay);
         turn.sourceEnd = now();
         if (this.ended) continue;
         this.text = text;
@@ -81,7 +89,7 @@ function installFake() {
         this.emit(false);
       }
       if (!this.ended) {
-        await sleep(turn.finalDelay);
+        await delayFor(turn.finalDelay);
         if (!this.ended) this.stop();
       }
     }
@@ -119,6 +127,8 @@ function installFake() {
     const last = log.at(-1);
     return {
       heard: log.map(t => t.heard).join(' → '), action: log.map(t => t.action).join(' → '),
+      revised: log.some(t => t.revised),
+      hidden: document.hidden, slip: Math.max(...turns.map(t => t.slip)),
       app: last.heardToWrittenMs, written: last.stages.written,
       emitted: turns.at(-1).emitted, sourceEnd: turns.at(-1).sourceEnd,
       truncated: plan.sourceEnd > plan.emitted, confirmed: turns.length > 1,
@@ -164,8 +174,17 @@ async function speed(page, server) {
   }
   console.log(`${rows.length} sentences, ${rows.filter(r => r.confirmed).length} new-account confirmations, ${rows.filter(r => r.truncated).length} cut short`);
   const app = stats('heardToWrittenMs', rows, 'app');
+  console.log(`${rows.filter(r => r.hidden).length} ended hidden, max recogniser timer drift ${Math.max(...rows.map(r => r.slip))} ms`);
   const fake = stats('Written minus last emitted partial', rows, 'fake');
   stats('Written minus end of word source (including aborted tails)', rows, 'source');
+  for (const row of rows.filter(r => r.app >= 200)) {
+    console.log(`Slow #${row.id} (${row.app} ms, drift ${row.slip} ms): ${row.text} → heard "${row.heard}"`);
+  }
+  const revised = rows.filter(row => row.revised);
+  console.log(`Revised by late words (${revised.length})`);
+  for (const row of revised) {
+    console.log(`#${row.id} ${row.text} → heard "${row.heard}" (${row.action}), final ${row.actual} [${row.status}]`);
+  }
   report(rows);
   if (!(app < 200 && fake < 200)) process.exitCode = 1;
   console.log(process.exitCode ? 'FAIL' : 'PASS');

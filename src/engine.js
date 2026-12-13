@@ -16,6 +16,7 @@ const { parseUtterance, INTENTS } = require('./parser');
 const { reply, shortReply, summaryReply, reminderText, LANGS } = require('./replies');
 const { shopSummary } = require('./hisaab');
 const { Ledger } = require('./store');
+const { paymentNote } = require('./pay-note');
 const { nameForReply } = require('./translit');
 
 const ENTRY_INTENTS = new Set([INTENTS.CREDIT, INTENTS.PAYMENT, INTENTS.OPENING]);
@@ -37,13 +38,13 @@ const MAX_PAY_RUPEES = 1000000; // the pay page refuses more, so no link above i
 
 // The reminder's one-tap pay link: this app's /pay page, which opens the
 // payer's own UPI app. null without a valid UPI ID and an http(s) origin.
-function payLink(input, shop, balance) {
+function payLink(input, shop, balance, note) {
   const vpa = typeof input.upiId === 'string' ? input.upiId.trim() : '';
   const base = typeof input.payBase === 'string' ? input.payBase.trim().replace(/\/+$/, '') : '';
   if (!UPI_ID.test(vpa) || !/^https?:\/\/[^\s/?#]+$/.test(base)) return null;
   if (!(balance > 0 && balance <= MAX_PAY_RUPEES)) return null;
   const q = (v) => encodeURIComponent(v);
-  return `${base}/pay?pa=${q(vpa)}&pn=${q(shop)}&am=${q(Number(balance).toFixed(2))}`;
+  return `${base}/pay?pa=${q(vpa)}&pn=${q(shop)}&am=${q(Number(balance).toFixed(2))}&tn=${q(note)}`;
 }
 
 // Reuse the resolved customer, statement and balance when a shop changes UPI
@@ -53,12 +54,13 @@ function buildReminder({ name, balance, entries = [] }, input) {
   const typedShop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60).replace(/[\ud800-\udbff]$/, '') : '';
   const shop = typedShop === PLACEHOLDER_SHOP ? '' : typedShop;
   const details = { name: nameForReply(name, lang), balance, entries, shop };
-  let payUrl = payLink(input, shop, balance);
+  const note = paymentNote(shop, name);
+  let payUrl = payLink(input, shop, balance, note);
   let text = reminderText(lang, { ...details, payUrl });
   // A long percent-encoded Hindi shop name can fill the entire message.
   // /pay falls back to the UPI ID when pn is empty. Never cut a URL or sum.
   if (text.length >= 600 && payUrl) {
-    payUrl = payLink(input, '', balance);
+    payUrl = payLink(input, '', balance, note);
     text = reminderText(lang, { ...details, payUrl });
   }
   if (text.length >= 600) text = reminderText(lang, { balance, entries, payUrl });
@@ -148,7 +150,8 @@ function understand(candidates, pending) {
     if (!best || score > best.score) best = { frame, score, text };
     if (score === 3 && ENTRY_INTENTS.has(frame.intent)) complete.push(frame);
   }
-  if (pending?.intent === INTENTS.OPENING && pending.ask === 'entry') best.frame.affirmed = allAffirmed;
+  // A late name or a competing "no" must override a provisional "yes".
+  if (pending?.ask === 'entry' || pending?.ask === 'confirm') best.frame.affirmed = allAffirmed;
   // The recogniser's guesses disagree on who, how much or which way
   // ("200" / "2000"): read the best one back instead of picking it.
   const key = (f) => `${f.intent}|${Ledger.keyFor(f.name || '')}|${f.amount}`;
@@ -168,7 +171,7 @@ function answerToConfirm(frame, pending) {
   if (saysSomethingNew && frame.intent) return frame;                 // moved on to a new command
   const meant = { intent: pending.intent, amount: pending.amount || null, full: Boolean(pending.full), tokens: [] };
   if (frame.no) return { ...meant, name: pending.spoken, newAccount: true, declined: true };
-  if (frame.yes) return { ...meant, name: pending.name, accepted: pending.spoken };
+  if (frame.yes) return frame.affirmed ? { ...meant, name: pending.name, accepted: pending.spoken } : null;
   return saysSomethingNew || frame.intent ? frame : null;
 }
 
@@ -193,7 +196,7 @@ function answerToCheck(frame, pending) {
     return { ...meant, amount: frame.amount, uncertain: pending.uncertain };
   }
   if (frame.no) return { cancelled: true };
-  if (frame.yes) return meant;
+  if (frame.yes) return frame.affirmed ? meant : null;
   return frame.name || frame.intent ? frame : null;
 }
 
@@ -357,6 +360,8 @@ function handleUtterance(input, ledger) {
   if (intent === INTENTS.HELP) return done('help', 'help', {}, { heard });
 
   if (intent === INTENTS.UNDO) {
+    // A distant or misheard "galat" must not silently delete real money.
+    if (uncertain) return done('unknown', 'unknown', {}, { heard });
     const undone = ledger.undoLast();
     if (!undone) return done('nothing_to_undo', 'nothingToUndo', {}, { heard });
     // "galat" / "wrong": the entry just written was a mistake.

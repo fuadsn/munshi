@@ -28,7 +28,7 @@
       min-height: 52px; border-radius: 14px; border: 2px solid var(--line); background: transparent;
       font-weight: 700; font-size: 1.05rem;
     }
-    .pay-note { color: var(--muted); font-size: 0.9rem; }
+    .pay-note { overflow-wrap: anywhere; color: var(--muted); font-size: 0.9rem; }
     .pay-error { color: var(--credit); font-size: 1.2rem; font-weight: 700; }
   </style>
 </head>
@@ -36,6 +36,7 @@
   <main class="pay">
     <section class="card" id="pay" aria-live="polite"></section>
   </main>
+  <script src="/pay-note.js"></script>
   <script>
     (function () {
       'use strict';
@@ -73,8 +74,11 @@
       add('p', 'pay-sub', 'UPI ID (पैसे इसी को जाएंगे / money goes to):');
       add('p', 'pay-vpa', pa);
 
+      var tn = window.validatePaymentNote ? window.validatePaymentNote(q.get('tn')) : 'Khata payment';
+      add('p', 'pay-note', 'नोट / Note: ' + tn);
+
       var link = 'upi://pay?pa=' + encodeURIComponent(pa) + '&pn=' + encodeURIComponent(payee) +
-        '&am=' + am.toFixed(2) + '&cu=INR&tn=Khata%20payment';
+        '&am=' + am.toFixed(2) + '&cu=INR&tn=' + encodeURIComponent(tn);
       var go = add('a', 'pay-go', 'UPI ऐप से भेजें · Pay with UPI app');
       go.href = link;
 

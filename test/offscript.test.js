@@ -56,7 +56,7 @@ function changesSince(entries, previous) {
 
 function allowedEntries({ text, expect }) {
   if (expect.kind === 'write') return [expect];
-  if (expect.kind === 'safe') return plausible.get(text) || [];
+  if (expect.kind === 'safe') return expect.entries || plausible.get(text) || [];
   return [];
 }
 
@@ -86,7 +86,7 @@ function score(batch, sentences) {
     // Inspect the book, not just result.entry. An amendment appears as a
     // removal and an addition, even if the engine kept the same entry ID.
     const before = ledger.entries.map(e => ledger.publicEntry(e));
-    const { action } = handleUtterance({ text, lang }, ledger);
+    const { action, reply } = handleUtterance({ text, lang }, ledger);
     const after = ledger.entries.map(e => ledger.publicEntry(e));
     const removed = changesSince(before, after);
     const written = changesSince(after, before);
@@ -95,6 +95,7 @@ function score(batch, sentences) {
     const validUndo = expect.kind === 'safe' && undo.has(text) && removed.length === 1 &&
       removed[0].id === before.at(-1).id && written.length === 0;
     const label = `#${index + 1} "${text}"${replay ? ' (repeat)' : ''}`;
+    if (process.env.MUNSHI_VERBOSE) console.log(`${label} → ${action}: ${reply}`);
     if ((removed.length && !validUndo) || (written.length && !matches(written, allowed))) {
       const changes = [...removed.map(e => 'removed ' + describe(e)), ...written.map(describe)];
       const wanted = allowed.length ? allowed.map(describe).join(' + ') : expect.kind + ', no new entry';
@@ -133,4 +134,15 @@ test('held-out speech never posts the wrong money', () => {
     seen.add(text);
   }
   score('Held-out', heldout);
+});
+
+test('fresh kirana speech never posts the wrong money', () => {
+  const fresh = require('./offscript-fresh.json');
+  const seen = new Set([...sentences, ...heldout].map(s => s.text));
+  assert.equal(fresh.length, 40);
+  for (const { text } of fresh) {
+    assert.ok(!seen.has(text), `Repeated fresh sentence: ${text}`);
+    seen.add(text);
+  }
+  score('Fresh', fresh);
 });

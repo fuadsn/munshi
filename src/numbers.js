@@ -37,12 +37,15 @@ const HINDI_1_TO_99 = [
 ];
 
 const ENGLISH = [
-  ['zero', 0], ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5],
-  ['six', 6], ['seven', 7], ['eight', 8], ['nine', 9], ['ten', 10],
-  ['eleven', 11], ['twelve', 12], ['thirteen', 13], ['fourteen', 14], ['fifteen', 15],
-  ['sixteen', 16], ['seventeen', 17], ['eighteen', 18], ['nineteen', 19],
-  ['twenty', 20], ['thirty', 30], ['forty fourty', 40], ['fifty', 50],
-  ['sixty', 60], ['seventy', 70], ['eighty', 80], ['ninety', 90],
+  // Hindi Vosk often transliterates English instead of returning digits.
+  ['zero जीरो', 0], ['one वन', 1], ['two टू तू', 2], ['three थ्री थ्रि', 3],
+  ['four फोर', 4], ['five फाइव', 5], ['six सिक्स', 6], ['seven सेवन', 7],
+  ['eight एट', 8], ['nine नाइन', 9], ['ten टेन', 10], ['eleven इलेवन', 11],
+  ['twelve ट्वेल्व ट्वेलव', 12], ['thirteen थर्टीन', 13], ['fourteen फोर्टीन', 14],
+  ['fifteen फिफ्टीन', 15], ['sixteen सिक्सटीन', 16], ['seventeen सेवेंटीन सेवन्टीन', 17],
+  ['eighteen एटीन', 18], ['nineteen नाइनटीन', 19], ['twenty ट्वेंटी ट्वेन्टी', 20],
+  ['thirty थर्टी', 30], ['forty fourty फोर्टी', 40], ['fifty फिफ्टी', 50],
+  ['sixty सिक्सटी', 60], ['seventy सेवेंटी सेवन्टी', 70], ['eighty एटी', 80], ['ninety नाइंटी नाइनटी', 90],
 ];
 const ENGLISH_VALUES = table(ENGLISH);
 
@@ -50,12 +53,38 @@ const ADDITIVE = table([
   ...ENGLISH,
   // Hindi, romanised (the forms people actually type and STT actually emits)
   ['shunya', 0], ['ek', 1], ['do', 2], ['teen tin', 3], ['char chaar', 4],
-  ['panch paanch', 5], ['chhe che chah chhah', 6], ['saat', 7], ['aath ath', 8],
-  ['nau', 9], ['das dus', 10], ['gyarah gyaarah', 11], ['barah baarah', 12],
-  ['terah', 13], ['chaudah', 14], ['pandrah', 15], ['solah', 16], ['satrah', 17],
-  ['atharah', 18], ['unnis unees', 19], ['bees bis', 20], ['pachees pachis pacchis', 25],
-  ['tees tis', 30], ['chalis chaalis chalees', 40], ['pachas pachaas', 50],
-  ['saath', 60], ['sattar', 70], ['pachattar pachhattar', 75], ['assi', 80], ['nabbe', 90],
+  ['panch paanch', 5], ['chhe chhey chhai che chah chhah chha', 6], ['saat', 7], ['aath ath', 8],
+  ['nau', 9], ['das dus', 10], ['gyarah gyaarah gyara', 11], ['barah baarah', 12],
+  ['terah', 13], ['chaudah chaudha', 14], ['pandrah pandra', 15], ['solah sola', 16],
+  ['satrah satra', 17], ['atharah athara attharah', 18], ['unnis unis unnees unees', 19], ['bees bis', 20],
+  ['ikkis ikkees ikis', 21], ['bais baais baees', 22], ['teis teyis teiis teees', 23], ['chaubis chaubees', 24],
+  ['pachees pachis pacchis pacchees pachchees pachchis', 25], ['chhabbis chhabbees chabbis', 26],
+  ['sattais sattaees sattayis', 27], ['atthais atthayis atthaees athais', 28], ['untis untees', 29], ['tees tis', 30],
+  ['iktis iktees', 31], ['battis battees', 32], ['taintis taintees', 33], ['chauntis chauntees chautis', 34],
+  ['paintis paintees', 35], ['chhattis chhattees chattis', 36], ['saintis saintees', 37],
+  ['adtis adtees artis artees', 38], ['untalis untaalis untalees untaalees', 39],
+  ['chalis chaalis chalees chaalees', 40], ['iktalis iktalees iktaalis iktaalees', 41],
+  ['bayalis bayaalis bayalees byalis', 42], ['taintalis taintalees taintaalis', 43],
+  ['chawalis chaualis chawwalis chawalees chauvalis chauvalees chauwaalis', 44], ['paintalis paintalees paintaalis', 45],
+  ['chhiyalis chhiyalees chiyalis chhiyaalis', 46], ['saintalis saintalees saintaalis', 47],
+  ['adtalis adtalees adtaalis artalis', 48], ['unchas unchaas', 49], ['pachas pachaas', 50],
+  ['ikyavan ikyawan ikyaavan ikyaawan', 51], ['bavan bawan baavan baawan', 52],
+  ['tirpan tirapan', 53], ['chauvan chauwan chawan', 54], ['pachpan pachapan', 55],
+  ['chhappan chappan chhapan', 56], ['sattavan sattawan satavan satawan', 57],
+  ['atthavan atthawan athavan athawan', 58], ['unsath unsat', 59], ['saath sath', 60],
+  ['iksath iksat', 61], ['basath baasath', 62], ['tirsath tirsat', 63], ['chaunsath chaunsat chausath', 64],
+  ['painsath paisath', 65], ['chhiyasath chiyasath', 66], ['sadsath sadsat sarsath', 67],
+  ['adsath arsath', 68], ['unhattar unhatar', 69], ['sattar', 70], ['ikhattar ikhatar', 71],
+  ['bahattar baahattar bahatar', 72], ['tihattar tihatar', 73], ['chauhattar chauhatar', 74],
+  ['pachattar pachhattar pachatar', 75], ['chhihattar chihattar chhiyattar', 76],
+  ['satahattar sathattar satattar', 77], ['athahattar athattar atthattar', 78], ['unyasi unyaasi', 79],
+  ['assi assee', 80], ['ikyasi ikyaasi', 81], ['bayasi bayaasi byasi', 82], ['tirasi tiraasi', 83],
+  ['chaurasi chauraasi', 84], ['pachasi pachaasi', 85], ['chhiyasi chhiyaasi chiyasi', 86],
+  ['sattasi sattaasi', 87], ['atthasi atthaasi athasi', 88], ['navasi nawasi nawaasi navaasi', 89],
+  ['nabbe navve', 90], ['ikyanve ikyanwe ikyaanve', 91], ['banve banwe baanve baanwe', 92],
+  ['tiranve tiranwe', 93], ['chauranve chauranwe', 94], ['panchanve panchanwe pachanve', 95],
+  ['chhiyanve chhiyanwe chiyanve', 96], ['sattanve satanve sattanwe', 97], ['atthanve atthanwe athanve', 98],
+  ['ninyanve ninyanway ninyanvey ninyanwe ninnayanve', 99],
 
   // Hindi, Devanagari extras and spelling variants
   ['शून्य', 0], ['छः छे', 6], ['पन्द्रह', 15],
@@ -80,8 +109,8 @@ const ADDITIVE = table([
 ]);
 
 const MULTIPLIER = table([
-  ['hundred hundreds sau सौ', 100],
-  ['thousand thousands k hazaar hazar hajar hajaar हज़ार', 1000],
+  ['hundred hundreds हंड्रेड हन्ड्रेड हंडरेड sau सौ', 100],
+  ['thousand thousands k hazaar hazar hajar hajaar हज़ार थाउजेंड थाउजंड थाउजैंड थाउजन्ड', 1000],
   ['lakh lakhs lac laakh लाख ലക്ഷം', 100000],
 ]);
 
@@ -105,14 +134,14 @@ const OFFSET = table([
  * a multiplier or a currency word sits next to them.
  */
 const AMBIGUOUS = new Set(
-  ['ek', 'do', 'das', 'dus', 'saath', 'tin', 'char', 'che', 'ath', 'bis', 'tis',
+  ['ek', 'do', 'das', 'dus', 'saath', 'sath', 'tin', 'char', 'che', 'ath', 'bis', 'tis',
     'one', 'एक', 'दो', 'ഒന്ന്'].map(normalizeText),
 );
 
 const isNumberWord = (t) =>
   ADDITIVE.has(t) || MULTIPLIER.has(t) || FRACTION.has(t) || OFFSET.has(t);
 
-function readNumberWords(tokens, start) {
+function readNumberWords(tokens, start, isCurrency = () => false) {
   let total = 0;
   let current = 0;
   let fraction = null;
@@ -126,6 +155,9 @@ function readNumberWords(tokens, start) {
 
   for (; i < tokens.length; i++) {
     const t = tokens[i];
+    // तू also means "you". Even an explicit request for an amount is
+    // insufficient without an adjacent number word or currency marker.
+    if (t === 'तू' && ![tokens[i - 1], tokens[i + 1]].some(w => isNumberWord(w) || isCurrency(w))) break;
     if (ADDITIVE.has(t)) {
       const v = ADDITIVE.get(t);
       const prev = i > start ? ADDITIVE.get(tokens[i - 1]) : undefined;
@@ -171,7 +203,7 @@ function readNumberWords(tokens, start) {
       offset = OFFSET.get(t);
       sawWord = true;
       onlyAmbiguous = false;
-    } else if (t === 'and' && sawWord && isNumberWord(tokens[i + 1])) {
+    } else if ((t === 'and' || t === 'एंड') && sawWord && isNumberWord(tokens[i + 1])) {
       // "two hundred and fifty" is one amount; "two and three" is not.
       if (ADDITIVE.get(tokens[i - 1]) < 100) range = true;
     } else {
@@ -216,7 +248,7 @@ function extractAmount(tokens, { isCurrency = () => false, isUnit = () => false,
         value += next;
         end += 1;
       } else {
-        const tail = readNumberWords(tokens, end + 1);
+        const tail = readNumberWords(tokens, end + 1, isCurrency);
         if (tail && tail.value > 0 && tail.value < m && !tail.onlyAmbiguous) {
           value += tail.value;
           end = tail.end;
@@ -235,7 +267,7 @@ function extractAmount(tokens, { isCurrency = () => false, isUnit = () => false,
   const wordHits = [];
   for (let i = 0; i < tokens.length; i++) {
     if (used.has(i)) continue;
-    const r = readNumberWords(tokens, i);
+    const r = readNumberWords(tokens, i, isCurrency);
     if (!r) continue;
     i = r.end;
     if (isUnit(tokens[r.end + 1])) continue;

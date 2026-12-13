@@ -99,7 +99,7 @@ test('refreshing a resolved reminder uses the original balance and current shop'
   const updated = buildReminder(original, {
     lang: 'hi', shopName: 'R & S', upiId: 'shop@ybl', payBase: 'https://munshi.example',
   });
-  assert.equal(updated.payUrl, 'https://munshi.example/pay?pa=shop%40ybl&pn=R%20%26%20S&am=350.00');
+  assert.equal(updated.payUrl, 'https://munshi.example/pay?pa=shop%40ybl&pn=R%20%26%20S&am=350.00&tn=R%20S%20-%20Ramesh%20udhaar');
   assert.equal(new URL(updated.url).searchParams.get('text'), updated.text);
   assert.ok(updated.text.endsWith(updated.payUrl));
   assert.deepEqual(buildReminder(updated, { lang: 'hi' }), original);

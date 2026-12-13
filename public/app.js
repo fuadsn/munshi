@@ -415,14 +415,13 @@
     return balance;
   }
 
-  // Everything an entry needs, and nothing that makes it doubtful. The amount
-  // must not be the last thing said: "Ramesh took 2" may still become 200,
-  // "paid one hundred" may still go on to "and fifty".
+  // A browser partial can be revised. A hands-free cut or a handoff to a
+  // disk ledger cannot, so those still need a word after the amount.
   // "Ramesh ne poora hisaab chuka diya" names no amount: the whole balance is meant.
-  function isCompleteEntry(f, text) {
+  function isCompleteEntry(f, text, revisable = false) {
     if (!(f && ENTRY_TYPES[f.intent] && f.name && (f.amount || f.full) && !f.negated && !f.isQuestion
       && !(Array.isArray(f.conflicts) && f.conflicts.length))) return false;
-    if (!f.amount) return true;
+    if (revisable || !f.amount) return true;
     const shorter = parsePartial(text.split(/\s+/).slice(0, -1).join(' '));
     return Boolean(shorter) && shorter.amount === f.amount;
   }
@@ -660,7 +659,8 @@
 
   const VOICE_KEY = 'munshi.voice';
   const EARCON_MS = 150;         // the mic-open beep: never measured as the owner's voice
-  const FAR_VOICE_RATIO = 0.35;  // quieter than this share of the owner's usual level: someone else, further away
+  const FAR_VOICE_RATIO = 0.50;  // below this share of the owner's median: ignore
+  const UNCERTAIN_VOICE_RATIO = 0.70; // through this share: read money back
   const VOICE_LEARN_AFTER = 3;   // accepted sentences before the check starts
   const VOICE_KEEP = 21;         // the median is over the last this many
   const owner = { levels: [], heard: null, learned: false, uncertain: false };
@@ -672,10 +672,11 @@
     try { localStorage.setItem(VOICE_KEY, JSON.stringify({ levels: owner.levels, median: median(owner.levels) })); } catch (_) { /* private mode */ }
   }
 
-  /** True when this sentence's level is far below the owner's. Unknown level or too few sentences: false. */
-  function isFarVoice(level) {
-    return typeof level === 'number' && level > 0 && owner.levels.length >= VOICE_LEARN_AFTER
-      && level < median(owner.levels) * FAR_VOICE_RATIO;
+  function voiceBand(level) {
+    if (!Number.isFinite(level) || owner.levels.length < VOICE_LEARN_AFTER) return 'normal';
+    const usual = median(owner.levels);
+    if (level < usual * FAR_VOICE_RATIO) return 'far';
+    return level <= usual * UNCERTAIN_VOICE_RATIO ? 'uncertain' : 'normal';
   }
 
   // A sentence was written: if it was spoken where we could measure it, its level is the owner's.
@@ -706,7 +707,7 @@
 
   // ---------- speech in ----------
 
-  const SETTLE_MS = 120;          // a complete entry with no closing word waits this long
+  const SETTLE_MS = 120;          // unchanged amount or bare confirmation
   const COMMIT_AFTER_MS = 250;    // a question or an answer unchanged this long is the end of the sentence
   const GIVE_UP_AFTER_MS = 2500;  // no new words this long: take what was heard
 
@@ -726,6 +727,11 @@
   }
 
   const sameResult = (a, b) => a.action === b.action && a.reply === b.reply;
+
+  function bareAnswer(frame, pending) {
+    return (pending?.ask === 'entry' || pending?.ask === 'confirm') && frame && !frame.isQuestion &&
+      /^(?:haan(?: ji)?|yes|nahi|no|हां(?: जी)?|नहीं)$/.test(frame.tokens.join(' '));
+  }
 
   // A balance answer from a partial needs a question in it ("kitna", "kya",
   // "how much", "?", "... baaki hai"), and no "ne"/"ko" still waiting for its
@@ -760,8 +766,8 @@
    *
    * When it writes (only with the engine here, see useLocal): a complete entry
    * whose last word closes the sentence at once, any other complete entry
-   * after SETTLE_MS, never while the amount is the last word. Only a write is
-   * fast: a question or an answer waits as before.
+   * after SETTLE_MS. A bare yes or no to a confirmation uses the same window
+   * so "nahi, 300" can still answer the original question.
    *
    * After the write the ear stays open until it ends or the grace window does.
    * Later words ("... nahi diya", "... nahi nahi 300", "... aur Suresh ko 100")
@@ -777,10 +783,25 @@
     let wait = null;
     let stale = null;
     let graceStop = null;
-    let done = null;       // { base, pending, rev, text, result }: handled here, ear still open
+    let done = null;       // { before, rev, text, result }: handled here, ear still open
     let handedOver = false;
     let over = false;      // nothing more is taken from the ear
     let revised = false;   // later words changed what was written
+    let receivedFinal = false;
+
+    // An error or a retracted transcript isn't Android's normal end without
+    // a final. Discard this turn's provisional result, never a subsequent edit.
+    const withdraw = () => {
+      if (!done || state.rev !== done.rev) return;
+      state.rev++;
+      Object.assign(state, done.before);
+      done = null;
+      clearTimeout(graceStop);
+      clearCard();
+      el.exchange.hidden = true;
+      renderLedger();
+      persist();
+    };
 
     // The old, patient way: a server keeps the ledger, or the engine here failed.
     const handOver = (alternatives) => {
@@ -796,34 +817,39 @@
     };
 
     // `last`: these are all the words there will be (final, silence, the ear ended).
-    const settle = (alternatives, last) => {
+    const settle = (alternatives, last, confirmation = false) => {
       clearTimeout(wait);
-      // The ear wasn't sure of these words: re-check even an entry already written.
+      // Only the final carries the ear's confidence.
       const doubt = Boolean(last && owner.uncertain);
-      if (over || !text || (done && text === done.text && !doubt)) return;
+      if (over || !text || (done && text === done.text && !doubt && !alternatives.length)) return;
       if (!useLocal()) { handOver(alternatives); return; }
-      owner.uncertain = false;
       // The ledger changed under us (a tap, a typed line, undo): leave it alone.
       if (done && state.rev !== done.rev) { over = true; stopEar(true); return; }
+      const { store, pending } = done ? done.before : state;
       let out;
       try {
-        out = engineHere({ text, alternatives, pending: done ? done.pending : state.pending, ...(doubt ? { uncertain: true } : {}) }, done ? done.base : state.store);
+        out = engineHere({ text, alternatives, pending, uncertain: doubt }, store);
       } catch (err) {
-        console.warn('[munshi] local engine failed, asking the server', err);
+        console.warn('[munshi] local engine failed', err);
         if (!done) handOver(alternatives);
+        else if (last) { withdraw(); over = true; }
         return;
       }
+      owner.uncertain = false;
       const result = out.result;
       const wrote = wroteEntry(result);
+      // A negative answer may cancel or ask about a different account.
+      // Keep listening so later words can replace that decision too.
+      if (!wrote && !last && !confirmation) return;
       if (!done) {
-        // A question or an answer is never taken from a partial: wait for the rest.
-        if (!wrote && !last) return;
-        done = { base: state.store, pending: state.pending, rev: 0, text: '', result: null };
+        const { ledger, focus, lastWriteTimed } = state;
+        done = { before: { store, pending, ledger, focus, lastWriteTimed }, rev: 0, text: '', result: null };
         turn.stages.speechEnd = now();
       } else if (sameResult(result, done.result)) {
         // The same entry, now with all the words: keep it quietly.
         keepHere(out);
         Object.assign(done, { text, result, rev: state.rev });
+        state.pending = result.pending;
         state.ledger = { ...state.ledger, ...result.ledger };
         settleUi(result, false);
         return;
@@ -833,23 +859,35 @@
       turn.stages.lastPartial = heardAt;
       keepHere(out);
       showResult(result, turn);
-      if (!wrote) turn.stages.written = null;
+      if (!wrote) {
+        turn.stages.written = null;
+        state.lastWriteTimed = done.before.lastWriteTimed;
+      }
       settleUi(result);
       Object.assign(done, { text, result, rev: state.rev });
       clearTimeout(graceStop);
-      if (wrote) graceStop = setTimeout(() => stopEar(false), GRACE_MS);
+      if (wrote || !last) graceStop = setTimeout(() => stopEar(false), GRACE_MS);
       else { over = true; stopEar(true); } // a question or nothing to write: the sentence is over
     };
 
     return {
       turn,
       partial(words, isFinal, alternatives) {
-        if (over || !words) return;
+        if (over) return;
+        if (!words) {
+          clearTimeout(wait);
+          clearTimeout(stale);
+          text = '';
+          withdraw();
+          return;
+        }
+        if (isFinal) receivedFinal = true;
         if (turn.stages.speechStart === null) turn.stages.speechStart = now();
         if (!done) showExchange(words, '', !isFinal);
-        // Stream previews never enter the text buffer used by the commit
-        // timers or end(). Even a complete entry can still be negated.
-        if (path === 'stream' && !isFinal) {
+        // Only the browser ear can commit a partial. Vosk supplies the level
+        // and confidence check on its final. Until then keep the live card
+        // out of the ledger, voice profile, tick and reply, even on timeout.
+        if (path !== 'browser' && !isFinal) {
           showPartial(words, parsePartial(words));
           return;
         }
@@ -858,24 +896,21 @@
         if (isFinal) { settle(alternatives || [], true); return; }
         if (!changed) return;
         const frame = parsePartial(words);
-        const complete = isCompleteEntry(frame, words);
+        const local = useLocal();
+        const complete = isCompleteEntry(frame, words, local);
         const shared = sharedName(frame);
-        const fast = complete && useLocal() && !shared;
-        const closed = fast && endsClosed(frame);
+        const confirmation = local && bareAnswer(frame, done ? done.before.pending : state.pending);
+        const fast = local && !shared && (complete || confirmation);
+        const closed = fast && !confirmation && endsClosed(frame);
         clearTimeout(wait);
         clearTimeout(stale);
         stale = setTimeout(() => settle([], true), GIVE_UP_AFTER_MS);
         if (closed) settle([], false); // the sentence is closed: write it now
         if (over) return;
-        if (done) {
-          // After the write only a complete entry is taken before the final words.
-          if (fast && !closed) wait = setTimeout(() => settle([], false), SETTLE_MS);
-          return;
-        }
-        const balance = showPartial(words, frame);
+        const balance = !done && showPartial(words, frame);
         if (closed || shared) return; // not a write yet: wait for the rest
-        if (fast) wait = setTimeout(() => settle([], false), SETTLE_MS);
-        else if ((complete && !useLocal()) || (balance && asksBalance(frame, words))) {
+        if (fast) wait = setTimeout(() => settle([], false, confirmation), SETTLE_MS);
+        else if ((complete && !local) || (balance && asksBalance(frame, words))) {
           wait = setTimeout(() => settle([], true), COMMIT_AFTER_MS);
         }
       },
@@ -883,6 +918,7 @@
         clearTimeout(wait);
         clearTimeout(stale);
         clearTimeout(graceStop);
+        if (failed && !receivedFinal) withdraw();
         // Ended with words but no final result (it happens on Android): they count.
         if (!over && !failed) settle([], true);
         over = true;
@@ -948,16 +984,17 @@
           end();
         },
         // A far voice never reaches the live card or the commit.
-        onPartial: (text, { level } = {}) => { if (!isFarVoice(level)) { owner.heard = level; result(text, false); } },
+        onPartial: (text, { level } = {}) => { if (voiceBand(level) !== 'far') result(text, false); },
         onFinal: (text, { level, confidence } = {}) => {
           if (ended) return;
-          if (text && isFarVoice(level)) {
+          const band = voiceBand(level);
+          if (text && band === 'far') {
             // As a failure, so startListening keeps none of the partials either.
             if (rec.onerror) rec.onerror({ error: 'far-voice' });
             ignoreFarVoice();
           } else if (text) {
             owner.heard = level;
-            owner.uncertain = isUnsure(confidence);
+            owner.uncertain = band === 'uncertain' || isUnsure(confidence);
             result(text, true);
           }
           end();
@@ -995,7 +1032,7 @@
     const streaming = state.speech === 'stream';
     // Ending before the recogniser does: abort() drops what it still holds,
     // stop() lets it deliver a final result first.
-    const sentence = hearSentence(streaming ? 'stream' : 'browser', (dropRest) => {
+    const sentence = hearSentence(state.speech, (dropRest) => {
       try { if (dropRest) recognition.abort(); else recognition.stop(); } catch (_) { /* already stopped */ }
     });
     const { turn } = sentence;
@@ -1336,7 +1373,8 @@
         return;
       }
       const level = rec.levels.length ? VAD.speechLevel(rec.levels) : null;
-      if (isFarVoice(level)) {
+      const band = voiceBand(level);
+      if (band === 'far') {
         if (early) early.controller.abort();
         ignoreFarVoice();
         renderMic();
@@ -1345,7 +1383,7 @@
       owner.heard = level;
       rec.turn.stages.speechEnd = now();
       if (rec.spokeUntil !== null) rec.turn.stages.lastPartial = Math.round(rec.spokeUntil);
-      submitVoice(new Blob(rec.chunks, { type: rec.mime }), early, rec.spokeUntil, rec.turn);
+      submitVoice(new Blob(rec.chunks, { type: rec.mime }), early, rec.spokeUntil, rec.turn, band === 'uncertain');
     };
 
     media.start();
@@ -1371,7 +1409,7 @@
    * @param {number|null} spokeUntil when the last word ended
    * @param {object} turn      this sentence's timing record
    */
-  async function submitVoice(blob, early, spokeUntil, turn) {
+  async function submitVoice(blob, early, spokeUntil, turn, uncertain = false) {
     if (state.busy) { if (early) early.controller.abort(); return; }
     state.busy = true;
     state.lastSource = 'voice';
@@ -1393,10 +1431,11 @@
           // With the engine here, only the words are used (never the server's
           // ledger). Otherwise a server that keeps the ledger itself only
           // listened: now it writes.
-          if (useLocal()) result = await understand(data.heard, []);
+          if (useLocal()) result = await understand(data.heard, [], uncertain);
           else {
-            result = data.dryRun
-              ? await api('/api/utterance', { text: data.heard, alternatives: [], lang: state.lang, pending: state.pending })
+            // The early request went out before the final level was known.
+            result = data.dryRun || uncertain
+              ? await api('/api/utterance', { text: data.heard, alternatives: [], lang: state.lang, pending: state.pending, uncertain })
               : adopt(data);
           }
           if (data.timing) result.timing = data.timing;
@@ -1409,12 +1448,12 @@
         const data = await post('/api/voice', {
           audio: await blobToBase64(blob), mime: blob.type, lang: state.lang, pending: state.pending, dryRun: true,
         });
-        result = data.action === 'no_speech' || !data.heard ? { action: 'no_speech' } : await understand(data.heard, []);
+        result = data.action === 'no_speech' || !data.heard ? { action: 'no_speech' } : await understand(data.heard, [], uncertain);
         if (data.timing) result.timing = data.timing;
       }
       if (!result) {
         result = await api('/api/voice', {
-          audio: await blobToBase64(blob), mime: blob.type, lang: state.lang, pending: state.pending,
+          audio: await blobToBase64(blob), mime: blob.type, lang: state.lang, pending: state.pending, uncertain,
         });
       }
       if (result.action === 'no_speech') {
@@ -1780,9 +1819,10 @@
         return text;
       },
       onSentence: (text, { level, confidence } = {}) => {
-        if (isFarVoice(level)) { ignoreFarVoice(); return; }
+        const band = voiceBand(level);
+        if (band === 'far') { ignoreFarVoice(); return; }
         owner.heard = level;
-        owner.uncertain = isUnsure(confidence);
+        owner.uncertain = band === 'uncertain' || isUnsure(confidence);
         const turn = newTurn('handsfree');
         turn.stages.speechEnd = now();
         submitUtterance(text, [], 'handsfree', turn);

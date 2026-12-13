@@ -239,3 +239,27 @@ test('agreeing on the name alone cannot authorize low-confidence money', () => {
   assert.equal(handleUtterance({ text: 'haan', pending: changed.pending }, ledger).action, 'credit');
   assert.equal(ledger.balanceOf('Imran'), 850);
 });
+
+test('an uncertain undo cannot remove a saved entry', () => {
+  const ledger = book();
+  const before = ledger.snapshot();
+  for (const text of ['undo', 'गलत']) {
+    handleUtterance({ text, uncertain: true }, ledger);
+    assert.deepEqual(ledger.snapshot(), before);
+  }
+});
+
+test('a provisional yes cannot override another name, question or contrary alternative', () => {
+  for (const command of ['Mohan ko 123 udhaar', 'Imram ko 123 udhaar']) {
+    const ledger = book();
+    const { pending } = handleUtterance({ text: command }, ledger);
+    assert.ok(['entry', 'confirm'].includes(pending.ask));
+    const before = structuredClone(ledger.toData());
+    for (const reply of [{ text: 'yes Suresh' }, { text: 'haan?' }, { text: 'haan', alternatives: ['nahi'] }]) {
+      const result = handleUtterance({ ...reply, pending }, ledger);
+      assert.equal(result.action, 'ask');
+      assert.deepEqual(ledger.toData(), before);
+    }
+    assert.equal(handleUtterance({ text: 'haan ji', pending }, ledger).action, 'credit');
+  }
+});
