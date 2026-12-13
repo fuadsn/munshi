@@ -82,15 +82,19 @@ const MULTIPLIER = table([
   ['lakh lakhs lac laakh लाख ലക്ഷം', 100000],
 ]);
 
-// "dedh sau" = 150, "dhai hazaar" = 2500, "sava sau" = 125
+// "dedh sau" = 150, "dhai hazaar" = 2500
 const FRACTION = table([
   ['dedh derh डेढ़', 1.5],
   ['dhai adhai ढाई अढ़ाई', 2.5],
-  ['sava sawa सवा', 1.25],
 ]);
 
-// "saadhe teen sau" = 350
-const HALF_MORE = new Set(['saadhe', 'sadhe', 'sarhe', 'साढ़े'].map(normalizeText));
+// Words that shift the number after them: "saadhe teen sau" = 350,
+// "sava do sau" = 225, "sava sau" = 125, "paune do sau" = 175.
+const OFFSET = table([
+  ['saadhe sadhe sarhe साढ़े', 0.5],
+  ['sava sawa सवा', 0.25],
+  ['paune pone paune पौने', -0.25],
+]);
 
 /**
  * Words that are numbers but far more often something else:
@@ -103,13 +107,13 @@ const AMBIGUOUS = new Set(
 );
 
 const isNumberWord = (t) =>
-  ADDITIVE.has(t) || MULTIPLIER.has(t) || FRACTION.has(t) || HALF_MORE.has(t);
+  ADDITIVE.has(t) || MULTIPLIER.has(t) || FRACTION.has(t) || OFFSET.has(t);
 
 function readNumberWords(tokens, start) {
   let total = 0;
   let current = 0;
   let fraction = null;
-  let half = false;
+  let offset = 0;
   let sawWord = false;
   let sawMultiplier = false;
   let onlyAmbiguous = true;
@@ -128,7 +132,7 @@ function readNumberWords(tokens, start) {
         fraction = null;
       } else {
         let base = current || 1;
-        if (half) { base += 0.5; half = false; }
+        if (offset) { base += offset; offset = 0; }
         if (m === 100) current = base * 100;
         else { total += base * m; current = 0; }
       }
@@ -139,8 +143,8 @@ function readNumberWords(tokens, start) {
       fraction = FRACTION.get(t);
       sawWord = true;
       onlyAmbiguous = false;
-    } else if (HALF_MORE.has(t)) {
-      half = true;
+    } else if (OFFSET.has(t)) {
+      offset = OFFSET.get(t);
       sawWord = true;
       onlyAmbiguous = false;
     } else if (t === 'and' && sawWord && isNumberWord(tokens[i + 1])) {
@@ -152,15 +156,19 @@ function readNumberWords(tokens, start) {
 
   if (!sawWord) return null;
   if (fraction !== null) total += fraction;
-  if (half) current += 0.5;
+  if (offset) current = (current || 1) + offset;
   return { value: total + current, start, end: i - 1, sawMultiplier, onlyAmbiguous };
 }
 
 /**
  * Finds the rupee amount in a token list.
- * @returns {{value:number,start:number,end:number}|null}
+ * A number followed by a unit ("2 kilo") is a quantity, never the amount.
+ * `groups` counts the separate amounts heard, so "200 udhaar 50 jama" can be
+ * told apart from "200".
+ * @returns {{value:number,start:number,end:number,nearCurrency:boolean,groups:number}|null}
  */
-function extractAmount(tokens, { isCurrency = () => false, expectAmount = false } = {}) {
+function extractAmount(tokens, { isCurrency = () => false, isUnit = () => false, expectAmount = false } = {}) {
+  const used = new Set();
   // 1. Digits. If there are several ("2 kilo cheeni 90 rupaye"), prefer the
   //    one sitting next to a currency word.
   const digitHits = [];
@@ -172,9 +180,14 @@ function extractAmount(tokens, { isCurrency = () => false, expectAmount = false 
       const m = MULTIPLIER.get(tokens[i + 1]);
       value *= m;
       end = i + 1;
-      // "2 hazaar 500" / "2 hazaar paanch sau"
-      if (isDigits(tokens[end + 1]) && Number(tokens[end + 1]) < m) {
-        value += Number(tokens[end + 1]);
+      // "2 hazaar 500" / "2 hazaar 5 sau" / "2 hazaar paanch sau"
+      const next = isDigits(tokens[end + 1]) ? Number(tokens[end + 1]) : null;
+      const m2 = MULTIPLIER.get(tokens[end + 2]);
+      if (next !== null && m2 && m2 < m && next * m2 < m) {
+        value += next * m2;
+        end += 2;
+      } else if (next !== null && next < m) {
+        value += next;
         end += 1;
       } else {
         const tail = readNumberWords(tokens, end + 1);
@@ -184,25 +197,31 @@ function extractAmount(tokens, { isCurrency = () => false, expectAmount = false 
         }
       }
     }
-    const nearCurrency = isCurrency(tokens[end + 1]) || isCurrency(tokens[i - 1]);
-    digitHits.push({ value, start: i, end, nearCurrency });
+    for (let k = i; k <= end; k++) used.add(k);
+    if (!isUnit(tokens[end + 1])) {
+      const nearCurrency = isCurrency(tokens[end + 1]) || isCurrency(tokens[i - 1]);
+      digitHits.push({ value, start: i, end, nearCurrency });
+    }
     i = end;
-  }
-  if (digitHits.length) {
-    const hit = digitHits.find((h) => h.nearCurrency) || digitHits[0];
-    return { value: hit.value, start: hit.start, end: hit.end };
   }
 
   // 2. Number words.
+  const wordHits = [];
   for (let i = 0; i < tokens.length; i++) {
+    if (used.has(i)) continue;
     const r = readNumberWords(tokens, i);
     if (!r) continue;
+    i = r.end;
+    if (isUnit(tokens[r.end + 1])) continue;
     const nearCurrency = isCurrency(tokens[r.end + 1]) || isCurrency(tokens[r.start - 1]);
     const trusted = r.sawMultiplier || !r.onlyAmbiguous || nearCurrency || expectAmount;
-    if (trusted && r.value > 0) return { value: r.value, start: r.start, end: r.end };
-    i = r.end;
+    if (trusted && r.value > 0) wordHits.push({ value: r.value, start: r.start, end: r.end, nearCurrency });
   }
-  return null;
+
+  const hits = digitHits.length ? digitHits : wordHits;
+  if (!hits.length) return null;
+  const hit = hits.find((h) => h.nearCurrency) || hits[0];
+  return { ...hit, groups: digitHits.length + wordHits.length };
 }
 
 module.exports = { extractAmount, readNumberWords, isNumberWord, AMBIGUOUS, HINDI_1_TO_99 };

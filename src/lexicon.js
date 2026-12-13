@@ -66,6 +66,9 @@ const PAY_STRONG = wordClass(
 );
 
 // The customer took goods without paying.
+// Deliberately NOT here: "karza" (debt). It is the word a shop teaches Munshi
+// (finale spec 4): "Ramesh ko 200 karza" asks "udhaar ya jama?", the answer is
+// remembered in the ledger's memory.words, and the next "karza" needs no question.
 const CREDIT_STRONG = wordClass(
   'udhaar udhar udhari udhaari credit loan उधार उधारी क्रेडिट लोन',
   ['കടം', 'കടമ', 'പറ്റ്', 'പറ്റിൽ', 'പറ്റില'],
@@ -109,7 +112,8 @@ const PAID_ALREADY = wordClass(
   'दिया दिए दिये दी मिला मिले मिली चुकाया चुकाए लौटाया लौटाए',
 );
 const FIRST_PERSON = wordClass(
-  'i me we us mujhe mujhko mujhse hume humein hamein hamko humko main mai hum मुझे मुझको मुझसे हमें हमको मैं हम',
+  'i me we us mujhe mujhko mujhse hume humein hamein hamko humko main mai hum maine mene humne hamne ' +
+  'मुझे मुझको मुझसे हमें हमको मैं हम मैंने मैने हमने',
 );
 
 // "took" is a credit, unless it is "took from <customer>".
@@ -149,6 +153,25 @@ const REQUEST_START = wordClass('can could would will please kindly');
 // "Ramesh ne paise nahi diye": something did NOT happen, so nothing is written.
 const NEGATION = wordClass('nahi nahin not never didn hasn doesn wasn don mat नहीं मत');
 
+// Units: "2 kilo chawal" is a quantity of goods, never an amount of money.
+const UNIT = wordClass(
+  'kilo kilos kg kgs kilogram kilograms gram grams gm gms gram litre liter litres liters ltr ml packet packets ' +
+  'pack packs packet dozen darjan piece pieces pc pcs bori bag bags bottle bottles botal dabba dabbe dibba box ' +
+  'किलो केजी ग्राम लीटर पैकेट दर्जन बोरी बोतल डब्बा डिब्बा पीस',
+);
+// "Ramesh aur Suresh": two people in one sentence.
+const AND = wordClass('aur and or ya और या');
+
+// Spoken corrections: "500, nahi nahi 300", "took 500, no no, 300", "I mean".
+// A lone "nahi"/"no" counts only when an amount follows it straight away,
+// because "Ramesh ne paise nahi diye" is a negation, not a correction.
+const CORRECTION_PAIRS = new Set(['nahi nahi', 'nahin nahin', 'नहीं नहीं', 'no no', 'i mean', 'sorry sorry']);
+const CORRECTION_WORDS = wordClass('sorry matlab मतलब सॉरी सारी');
+const CORRECTION_WEAK = wordClass('nahi nahin no नहीं');
+
+// "galat" / "wrong" right after an entry takes that entry back.
+const REVERSE = wordClass('galat galti wrong mistake गलत गलती');
+
 // Case markers. Hindi ones follow the name, English ones come before it.
 const MARKERS = {
   recipientAfter: wordClass('ko को'),
@@ -174,6 +197,10 @@ const STOPWORDS = wordClass(
   'made make makes making done doing getting taking came come went said says want wants wanted ' +
   'people customers log logon grahak grahakon online upi gpay paytm phonepe cash ' +
   'advance half rest remaining left extra less bill time day week month morning evening night already ' +
+  // things money is spent on, never a customer: "bijli ka bill 500"
+  'bijli bijlee light electricity kiraya kiraaya kiraye rent dukaan dukan shop gas paani pani water ' +
+  'recharge salary tankhwah emi fees fee ' +
+  'बिजली किराया किराए दुकान बिल गैस पानी रिचार्ज सैलरी तनख्वाह फीस ' +
   'because if when his hers total sum together altogether please thanks thank ' +
   // Hindi, romanised
   'ko ne ka ki ke se mein me main par pe hai hain tha thi ho hoga hua hui kar karo karna kardo kiya kiye ' +
@@ -208,4 +235,5 @@ module.exports = {
   QUESTION_START, REQUEST_START, NEGATION,
   LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,
   HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, FIRST_PERSON, MARKERS, STOPWORDS,
+  UNIT, AND, CORRECTION_PAIRS, CORRECTION_WORDS, CORRECTION_WEAK, REVERSE,
 };

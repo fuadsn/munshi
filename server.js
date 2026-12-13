@@ -125,7 +125,8 @@ function createApp(options) {
   });
 
   const serveStatic = (req, res, pathname) => {
-    const relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+    let relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+    if (!path.extname(relative)) relative += '.html'; // /demo -> demo.html, as Vercel's cleanUrls does
     const filePath = path.normalize(path.join(PUBLIC_DIR, relative));
     if (filePath !== PUBLIC_DIR && !filePath.startsWith(PUBLIC_DIR + path.sep)) {
       return sendJson(res, 403, { ok: false, error: 'Forbidden' });

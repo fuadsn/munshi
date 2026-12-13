@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f5c46">
+  <meta name="theme-color" content="#0d5a44">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <meta name="description" content="Munshi: a voice-first credit ledger for small shops. Speak in Hindi or English.">
   <title>Munshi · मुंशी</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f5c46'/%3E%3Crect x='25' y='12' width='14' height='26' rx='7' fill='%23fff'/%3E%3Cpath d='M18 31a14 14 0 0 0 28 0M32 45v8M24 53h16' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -37,6 +39,8 @@
         </button>
         <p class="mic-status" id="micStatus" aria-live="polite"></p>
       </div>
+
+      <section id="entryCard" class="mc"></section>
 
       <div class="exchange" id="exchange" hidden>
         <p class="heard"><span class="label" data-i18n="youSaid"></span><span id="heardText"></span></p>
@@ -88,8 +92,16 @@
     <button type="button" class="link" id="resetButton" data-i18n="startFresh"></button>
   </footer>
 
-  <script src="/i18n.js"></script>
-  <script src="/vad.js"></script>
-  <script src="/app.js"></script>
+  <script src="/i18n.js" defer></script>
+  <script src="/vad.js" defer></script>
+  <script src="/core.js" defer></script>
+  <script src="/card.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script>
+    // Offline shell only; the app works the same if this fails.
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    }
+  </script>
 </body>
 </html>

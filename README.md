@@ -14,7 +14,7 @@ shopkeeper already says it:
 It understands Hindi, Hinglish and English, writes the entry, and reads the
 new balance back aloud so the shopkeeper never has to look at the screen.
 
-Built for **Build for Bharat, Round 2**. Theme: **Livelihoods and small business**.
+Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon. Track: **small business**.
 
 **Live demo: https://munshi-ecru.vercel.app** (tap the mic and speak).
 

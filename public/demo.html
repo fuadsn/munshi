@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Munshi: the numbers</title>
+  <link rel="stylesheet" href="/demo.css">
+  <script src="/core.js" defer></script>
+  <script src="/demo.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Munshi, measured</h1>
+      <p class="lede">Voice khata for small shops, held to Wispr Flow's bars: under 700 ms from stop-speaking to text, a small tail over 1 s, edits heading to zero, and Backtrack when you change your mind mid-sentence.</p>
+    </div>
+    <div class="meta"><a href="/">Open the app</a><span id="coreVersion"></span></div>
+  </header>
+
+  <p id="coreMissing" class="banner" hidden>Munshi Core did not load (<code>/core.js</code>). Run <code>npm run build:core</code>.</p>
+
+  <section id="scoreboard">
+    <h2>Scoreboard <small>sentences spoken in the app, in this browser</small></h2>
+    <div id="boardEmpty" class="empty" hidden>
+      <p>No sentences timed in this browser yet.</p>
+      <p>Open <a href="/">the app</a> in this browser and speak a few. This board fills in on its own as you go.</p>
+    </div>
+    <div id="board" hidden>
+      <div class="tiles">
+        <div class="tile" id="tileMedian"><span class="label">Stop speaking → written (median)</span><span class="big" id="median"></span><span class="sub" id="medianSub"></span></div>
+        <div class="tile" id="tileTail"><span class="label">Tail: sentences over 1 s</span><span class="big" id="tail"></span><span class="sub" id="tailSub"></span></div>
+        <div class="tile" id="tileRight"><span class="label">Right first time</span><span class="big" id="right"></span><span class="sub" id="rightSub"></span></div>
+        <div class="tile" id="tileBack"><span class="label">Backtrack: fixed by voice</span><span class="big" id="backtrack"></span><span class="sub" id="backSub"></span></div>
+      </div>
+      <h3>Recent sentences <span class="legend"><i class="sw speech"></i>speech service <i class="sw munshi"></i>Munshi (understand + write) <i class="sw line"></i>700 ms</span></h3>
+      <ol id="bars" class="bars"></ol>
+    </div>
+  </section>
+
+  <section id="testset">
+    <h2>Test set <small>realistic shop sentences, run here in the browser</small></h2>
+    <div class="runrow">
+      <button id="runSet" type="button">Run all sentences</button>
+      <div id="setScore" class="setscore"></div>
+    </div>
+    <p class="note">No API call, ₹0 per sentence. Each sentence goes through Munshi Core in this tab: warmed up once, then reading it is timed as the average of 100 runs. An entry also counts as right when the entry Munshi writes on a sample shop is right.</p>
+    <table class="set">
+      <thead><tr><th>Said</th><th>Kind</th><th>Should be</th><th>Munshi read</th><th class="num">ms</th><th></th></tr></thead>
+      <tbody id="setRows"></tbody>
+    </table>
+  </section>
+
+  <section id="playground">
+    <h2>Playground <small>type anything a shopkeeper might say</small></h2>
+    <input id="playInput" type="text" autocomplete="off" spellcheck="false" placeholder="Suresh ko 500, nahi nahi 300 udhaar">
+    <p class="caption">This is Munshi Core: one file, <code>/core.js</code>, that any voice app could load. Nothing here leaves the browser.</p>
+    <div class="playout">
+      <div><h3>Frame</h3><pre id="playFrame"></pre></div>
+      <div>
+        <h3>Why</h3><ul id="playWhy" class="why"></ul>
+        <h3>What it would do <small id="playShop"></small></h3><p id="playReply" class="reply"></p>
+        <p id="playMs" class="ms"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="memory">
+    <h2>What Munshi learned in this shop</h2>
+    <p id="memoryNote" class="note"></p>
+    <div id="memoryLists" class="memlists"></div>
+  </section>
+
+  <section id="live" hidden>
+    <h2>Live lane <small>Chrome speech, Hindi, every partial parsed as it arrives</small></h2>
+    <button id="liveButton" type="button">Start listening</button>
+    <p id="livePartial" class="partial"></p>
+    <div id="liveFrame" class="liveframe"></div>
+    <p id="liveMs" class="ms"></p>
+  </section>
+</body>
+</html>

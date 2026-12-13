@@ -1,0 +1,157 @@
+/* The big entry card: the entry forms as you speak, then it is written.
+ * window.MunshiCard = { render(container, model), tick(), clear(container) }
+ * model = { state ('listening' | 'forming' | 'provisional' | 'final' | 'asking' | 'answer' | 'error'), name, amount, type, why, timingMs, learned, question, live, graceMs? }
+ * The undo button is <button data-action="undo">; app.js listens for it on the container. */
+(function () {
+  'use strict';
+
+  const WORDS = {
+    hi: {
+      listening: 'सुन रहा हूं…', forming: 'सुन रहा हूं…', provisional: 'लिख रहा हूं · बदलना हो तो बोलिए',
+      final: '✓ खाते में लिखा', asking: 'एक सवाल', answer: 'बाकी', error: 'समझ नहीं आया',
+      timing: (ms) => `सुना → लिखा ${ms} ms`, learned: 'सीखा', undo: 'वापस लें',
+      errorText: 'माइक दबाकर दोबारा बोलिए।', credit: 'उधार', payment: 'जमा',
+    },
+    en: {
+      listening: 'Listening…', forming: 'Listening…', provisional: 'Writing · say it again to change',
+      final: '✓ Written', asking: 'Quick question', answer: 'Balance', error: "Didn't catch that",
+      timing: (ms) => `heard → written ${ms} ms`, learned: 'learned', undo: 'Undo',
+      errorText: 'Tap the mic and say it again.', credit: 'Credit', payment: 'Payment',
+    },
+  };
+  const DEFAULT_GRACE_MS = 3000; // ponytail: guess until app.js passes model.graceMs
+
+  function words() {
+    const lang = document.documentElement.lang === 'en' ? 'en' : 'hi';
+    const i18n = (window.MUNSHI_I18N && window.MUNSHI_I18N[lang]) || {};
+    return { ...WORDS[lang], credit: i18n.credit || WORDS[lang].credit, payment: i18n.payment || WORDS[lang].payment };
+  }
+
+  const rupees = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+  function el(tag, cls) {
+    const n = document.createElement(tag);
+    n.className = cls;
+    return n;
+  }
+
+  // Built once per container, then only patched, so the grace bar keeps
+  // running and the undo button is not swapped out under a finger.
+  function skeleton(container) {
+    const parts = {
+      status: el('span', 'mc-status'), time: el('span', 'mc-time'), learned: el('span', 'mc-learned'),
+      live: el('p', 'mc-live'), name: el('span', 'mc-name'), type: el('span', 'mc-type'),
+      amount: el('p', 'mc-amount'), question: el('p', 'mc-question'), why: el('p', 'mc-why'),
+      grace: el('div', 'mc-grace'), undo: el('button', 'mc-undo'),
+    };
+    const top = el('div', 'mc-top');
+    top.append(parts.status, parts.time, parts.learned);
+    const who = el('div', 'mc-who');
+    who.append(parts.name, parts.type);
+    parts.grace.append(el('i', 'mc-grace-fill'));
+    parts.undo.type = 'button';
+    parts.undo.dataset.action = 'undo';
+    container.classList.add('mc');
+    container.replaceChildren(top, parts.live, who, parts.amount, parts.question, parts.why, parts.grace, parts.undo);
+    return parts;
+  }
+
+  function set(node, text) {
+    node.textContent = text || '';
+    node.hidden = !text;
+  }
+
+  function render(container, model) {
+    if (!container || !model) return;
+    const w = words();
+    const state = model.state || 'listening';
+    const parts = container._mc && container.contains(container._mc.undo) ? container._mc : (container._mc = skeleton(container));
+    const before = container.dataset.state;
+    container.dataset.state = state;
+    if (model.type) container.dataset.type = model.type; else delete container.dataset.type;
+
+    const written = state === 'provisional' || state === 'final';
+    const hasEntry = model.name || model.amount != null;
+
+    set(parts.status, w[state] || '');
+    set(parts.time, typeof model.timingMs === 'number' ? w.timing(Math.round(model.timingMs)) : '');
+    const l = model.learned;
+    set(parts.learned, l ? `${w.learned}${l.from && l.to ? `: ${l.from} → ${l.to}` : ''}` : '');
+    set(parts.live, (state === 'listening' || state === 'forming') ? model.live : '');
+
+    parts.name.textContent = model.name || (state === 'forming' ? '…' : '');
+    parts.name.classList.toggle('is-ghost', !model.name);
+    set(parts.type, model.type ? w[model.type] : '');
+    parts.name.parentNode.hidden = !(hasEntry || state === 'forming');
+    parts.amount.textContent = model.amount != null ? rupees(model.amount) : '₹ —';
+    parts.amount.classList.toggle('is-ghost', model.amount == null);
+    parts.amount.hidden = !(hasEntry || state === 'forming');
+
+    const question = state === 'asking' || state === 'answer' ? model.question : state === 'error' ? (model.question || w.errorText) : '';
+    set(parts.question, question);
+    set(parts.why, Array.isArray(model.why) ? model.why.slice(0, 3).join(' · ') : '');
+
+    // The grace window starts again on entering provisional or when a
+    // correction changes the entry ("500, nahi nahi 300").
+    const entryKey = `${model.name}|${model.amount}|${model.type}`;
+    const changed = container.dataset.entry !== entryKey;
+    container.dataset.entry = entryKey;
+    parts.grace.hidden = state !== 'provisional';
+    if (state === 'provisional' && (before !== 'provisional' || changed)) {
+      const fill = parts.grace.firstChild;
+      container.style.setProperty('--mc-grace', `${model.graceMs || DEFAULT_GRACE_MS}ms`);
+      fill.style.animation = 'none';
+      void fill.offsetWidth; // restart the shrink
+      fill.style.animation = '';
+    }
+    set(parts.undo, written ? w.undo : '');
+    if (before !== state) {
+      container.classList.remove('mc-enter');
+      void container.offsetWidth;
+      container.classList.add('mc-enter');
+    }
+  }
+
+  function clear(container) {
+    if (!container) return;
+    container._mc = null;
+    delete container.dataset.state;
+    delete container.dataset.type;
+    delete container.dataset.entry;
+    container.replaceChildren();
+  }
+
+  // One shared AudioContext, unlocked by the first tap (Android needs a gesture).
+  let ctx = null;
+  function audio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!ctx && AC) ctx = new AC();
+    if (ctx && ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  addEventListener('pointerdown', () => { try { audio(); } catch (_) { /* no sound, no harm */ } }, { once: true, capture: true });
+
+  // A soft two-note "ti-ting", about 150 ms, plus a tiny buzz on phones.
+  function tick() {
+    try {
+      if (navigator.vibrate) navigator.vibrate(12);
+      const ac = audio();
+      if (!ac) return;
+      const t = ac.currentTime + 0.01;
+      [[1319, 0], [1976, 0.05]].forEach(([freq, delay]) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, t + delay);
+        gain.gain.exponentialRampToValueAtTime(0.2, t + delay + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.11);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(t + delay);
+        osc.stop(t + delay + 0.12);
+      });
+    } catch (_) { /* the entry is written either way */ }
+  }
+
+  window.MunshiCard = { render, tick, clear };
+})();

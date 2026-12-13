@@ -26,6 +26,29 @@ const DEMO_ENTRIES = [
   ['Imran', 'payment', 200, 'Imran paid 200 rupees', 2],
 ];
 
+// What the shop has taught Munshi. Maps have no prototype, so a spoken word
+// like "constructor" or "__proto__" is just a key.
+const MEMORY_LOG = 50;
+const LEARNED_WORDS = new Set(['CREDIT', 'PAYMENT']);
+function cleanMemory(m) {
+  const out = { aliases: Object.create(null), words: Object.create(null), corrections: [], unparsed: [] };
+  if (!m || typeof m !== 'object') return out;
+  const str = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : null);
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  for (const [k, v] of Object.entries(m.aliases || {}).slice(0, 200)) {
+    if (str(k, 120) && str(v, 120)) out.aliases[k.slice(0, 120)] = v.slice(0, 120);
+  }
+  for (const [k, v] of Object.entries(m.words || {}).slice(0, 200)) {
+    if (str(k, 40) && LEARNED_WORDS.has(v)) out.words[k.slice(0, 40)] = v;
+  }
+  const log = (list) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x === 'object').slice(-MEMORY_LOG);
+  out.corrections = log(m.corrections).map((x) => ({
+    at: str(x.at, 40) || '', heard: str(x.heard, 200) || '', name: str(x.name, 60) || '', from: num(x.from), to: num(x.to),
+  }));
+  out.unparsed = log(m.unparsed).map((x) => ({ at: str(x.at, 40) || '', heard: str(x.heard, 200) || '' }));
+  return out;
+}
+
 class Ledger {
   constructor({ file = null, seedDemo = false } = {}) {
     this.file = file;
@@ -33,6 +56,7 @@ class Ledger {
     this.entries = [];
     this.nextId = 1;
     this.demo = false;
+    this.memory = cleanMemory(null);
 
     const loaded = this.load();
     if (!loaded && seedDemo) this.seedDemoData();
@@ -51,7 +75,10 @@ class Ledger {
   }
 
   toData() {
-    return { version: 1, demo: this.demo, customers: [...this.customers.values()], entries: this.entries };
+    return {
+      version: 1, demo: this.demo, customers: [...this.customers.values()], entries: this.entries,
+      memory: { ...this.memory, aliases: { ...this.memory.aliases }, words: { ...this.memory.words } },
+    };
   }
 
   /** Load saved data, keeping only well-formed customers and entries. */
@@ -73,7 +100,46 @@ class Ledger {
     }
     this.nextId = this.entries.reduce((max, e) => Math.max(max, e.id), 0) + 1;
     this.demo = Boolean(data.demo);
+    this.memory = cleanMemory(data.memory);
     return true;
+  }
+
+  // ---- learning: names, words, corrections, sentences not understood ----
+
+  /** "Remesh" was confirmed to mean Ramesh: next time, no question. */
+  learnAlias(spoken, name) {
+    const customer = this.findCustomer(name);
+    const from = Ledger.keyFor(spoken);
+    if (!customer || !from || from === customer.key || this.customers.has(from)) return false;
+    this.memory.aliases[from] = customer.key;
+    this.save();
+    return true;
+  }
+
+  aliasFor(spoken) {
+    const key = this.memory.aliases[Ledger.keyFor(spoken)];
+    return typeof key === 'string' ? this.customers.get(key) || null : null;
+  }
+
+  /** A word this shop uses for credit or payment ("karza" -> CREDIT). */
+  learnWord(word, intent) {
+    if (!LEARNED_WORDS.has(intent) || typeof word !== 'string' || word.length < 3 || this.findCustomer(word)) return false;
+    this.memory.words[word.slice(0, 40)] = intent;
+    this.save();
+    return true;
+  }
+
+  wordIntent(word) {
+    const intent = typeof word === 'string' ? this.memory.words[word] : null;
+    return LEARNED_WORDS.has(intent) && !this.findCustomer(word) ? intent : null;
+  }
+
+  /** Keep the last few corrections and sentences that were not understood. */
+  remember(list, item) {
+    if (list !== 'corrections' && list !== 'unparsed') return;
+    this.memory[list].push({ at: new Date().toISOString(), ...item });
+    if (this.memory[list].length > MEMORY_LOG) this.memory[list].splice(0, this.memory[list].length - MEMORY_LOG);
+    this.save();
   }
 
   load() {
@@ -112,6 +178,7 @@ class Ledger {
     this.entries = [];
     this.nextId = 1;
     this.demo = false;
+    this.memory = cleanMemory(null);
     this.save();
   }
 
@@ -203,6 +270,51 @@ class Ledger {
     this.entries.push(entry);
     if (persist) this.save();
     return { entry: this.publicEntry(entry), customer, isNew, balance: toRupees(this.balancePaise(key)) };
+  }
+
+  /** The newest entry, if it was written within the last `withinMs`. */
+  recentEntry(withinMs) {
+    const e = this.entries[this.entries.length - 1];
+    const age = e ? Date.now() - Date.parse(e.at) : NaN;
+    return Number.isFinite(age) && age <= withinMs ? e : null;
+  }
+
+  /**
+   * Was this exact entry, in the same words, just written? (Said again after
+   * no reply.) Other wording for the same amount is treated as a new entry.
+   */
+  repeats(key, type, amount, heard, withinMs) {
+    const e = this.recentEntry(withinMs);
+    return Boolean(e && e.key === key && e.type === type && e.paise === toPaise(amount) &&
+      normalizeText(e.heard) === normalizeText(String(heard).slice(0, 200)));
+  }
+
+  /** Accounts a short name could mean: "Anil" -> Anil Kumar, Anil Sharma. */
+  sharing(name) {
+    const spokenKey = ` ${Ledger.keyFor(name)} `;
+    return [...this.customers.values()].filter((c) => ` ${c.key} `.includes(spokenKey));
+  }
+
+  /** "nahi nahi 300" just after an entry: change that entry in place. */
+  amendEntry(id, { type, amount }) {
+    const e = this.entries.find((x) => x.id === id);
+    if (!e || (type !== 'credit' && type !== 'payment') || !Ledger.validAmount(amount)) return null;
+    const before = this.publicEntry(e);
+    e.type = type;
+    e.paise = toPaise(amount);
+    this.save();
+    return { before, entry: this.publicEntry(e), balance: toRupees(this.balancePaise(e.key)) };
+  }
+
+  /**
+   * Is this amount far above what the customer usually takes or pays?
+   * (All entries so far at most 300, and now 3000.)
+   * ponytail: 10x the largest entry so far; a median would suit long, varied accounts better.
+   */
+  unusualAmount(key, amount) {
+    let most = 0;
+    for (const e of this.entries) if (e.key === key && e.paise > most) most = e.paise;
+    return most > 0 && amount >= 1000 && toPaise(amount) >= 10 * most;
   }
 
   undoLast() {

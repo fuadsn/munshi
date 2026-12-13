@@ -28,8 +28,20 @@ const KEYWORD_CLASSES = [
   L.CURRENCY, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
-  L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS,
+  L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT,
 ];
+
+// For `why`: the words that can decide each intent, strongest first.
+const DECIDERS = {
+  CREDIT: [L.CREDIT_STRONG, L.HINDI_TO_GIVE, L.HINDI_WILL_GIVE, L.HINDI_TO_RECEIVE, L.HINDI_WILL_RECEIVE, L.LATER_WORD,
+    L.TAKE, L.GIVE, L.CREDIT_WEAK, L.BALANCE],
+  PAYMENT: [L.PAY_STRONG, L.SETTLE, L.FULL, L.GIVE, L.TAKE, L.BALANCE],
+  BALANCE: [L.BALANCE, L.QUESTION, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE],
+  TOTAL: [L.TOTAL, L.QUESTION, L.BALANCE],
+  UNDO: [L.UNDO],
+  HELP: [L.HELP],
+};
+const INTENT_LABEL = { CREDIT: 'credit', PAYMENT: 'payment', BALANCE: 'balance', TOTAL: 'total', UNDO: 'undo', HELP: 'help' };
 
 // Ways of saying "paid everything" that no single word carries.
 const SETTLE_PHRASES = [
@@ -109,6 +121,7 @@ function findName(tokens, amount) {
   if (!runs.length) return null;
 
   const M = L.MARKERS;
+  const andBetween = (a, b) => b.start === a.end + 2 && L.matches(L.AND, tokens[a.end + 1]);
   const roleOf = (run) => {
     const after = tokens[run.end + 1];
     const before = tokens[run.start - 1];
@@ -122,6 +135,12 @@ function findName(tokens, amount) {
   // A run sitting next to a case marker is almost certainly the name.
   let run = runs.find((r) => roleOf(r)) || runs[0];
   let role = roleOf(run);
+  const chosen = run;
+  // "Ramesh aur Suresh ko 100": two people, so whose account is unclear.
+  const paired = runs.some((r) => r !== chosen && (andBetween(r, chosen) || andBetween(chosen, r)));
+  // Words nobody knows that are not the name ("Ramesh ko 200 karza"): the
+  // engine may learn what they mean for this shop.
+  const unknown = runs.filter((r) => r !== chosen).flatMap((r) => tokens.slice(r.start, r.end + 1));
 
   // Keep at most three words: the ones nearest the marker.
   if (run.end - run.start + 1 > MAX_NAME_WORDS) {
@@ -145,7 +164,7 @@ function findName(tokens, amount) {
   const display = words
     .map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w))
     .join(' ');
-  return { name: display, start: run.start, end: run.end, role };
+  return { name: display, start: run.start, end: run.end, role, paired, unknown };
 }
 
 /**
@@ -176,23 +195,81 @@ function moneyStillToCome(tokens) {
   return null;
 }
 
+const amountIn = (tokens, opts = {}) => extractAmount(tokens, {
+  isCurrency: (t) => L.matches(L.CURRENCY, t),
+  isUnit: (t) => L.matches(L.UNIT, t),
+  expectAmount: Boolean(opts.expectAmount),
+});
+
+const ENTRY_WORDS = [L.CREDIT_STRONG, L.PAY_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK];
+const isEntryWord = (t) => ENTRY_WORDS.some((cls) => L.matches(cls, t));
+
+/**
+ * "Suresh ko 500, nahi nahi 300 udhaar" -> "suresh ko 300 udhaar".
+ * Finds the last correction marker and rebuilds the sentence the speaker
+ * meant: what came after the marker replaces the same slot before it.
+ * Returns null when there is no correction.
+ */
+function applyCorrection(tokens) {
+  for (let end = tokens.length - 1; end >= 0; end--) {
+    const pair = end > 0 && L.CORRECTION_PAIRS.has(`${tokens[end - 1]} ${tokens[end]}`);
+    const i = pair ? end - 1 : end;
+    const strong = pair || L.matches(L.CORRECTION_WORDS, tokens[i]);
+    if (!strong && !L.matches(L.CORRECTION_WEAK, tokens[i])) continue;
+    const after = tokens.slice(end + 1);
+    const afterAmount = amountIn(after);
+    if (!strong && !(afterAmount && afterAmount.start === 0)) continue;
+    const afterName = findName(after, afterAmount);
+    const afterIntent = after.some(isEntryWord);
+    if (!afterAmount && !afterName && !afterIntent) continue;
+
+    const before = tokens.slice(0, i);
+    const beforeAmount = amountIn(before);
+    const beforeName = findName(before, beforeAmount);
+    const drop = new Set();
+    const span = (r) => { for (let k = r.start; k <= r.end; k++) drop.add(k); };
+    if (afterAmount && beforeAmount) span(beforeAmount);
+    if (afterName && beforeName) span(beforeName);
+    if (afterIntent) before.forEach((t, k) => { if (isEntryWord(t)) drop.add(k); });
+    return {
+      tokens: [...before.filter((_, k) => !drop.has(k)), ...after],
+      marker: tokens.slice(i, end + 1).join(' '),
+      from: beforeAmount ? beforeAmount.value : null,
+      last: i === 0, // nothing before the marker: it corrects the entry just written
+    };
+  }
+  return null;
+}
+
 /**
  * @param {string} text  what the speech recogniser heard
  * @param {{expectAmount?: boolean}} [opts]  set when the app has just asked "how much?"
  */
 function parseUtterance(text, opts = {}) {
-  const tokens = tokenize(text);
+  const heard = tokenize(text);
   // "Has Ramesh paid in full?" asks about the book. It must not change it.
   const endsAsQuestion = /[?？]\s*["'”’)]*\s*$/.test(String(text || ''));
+  const correction = applyCorrection(heard);
+  const frame = parseTokens(correction ? correction.tokens : heard, opts, endsAsQuestion);
+  frame.tokens = heard;
+  frame.correction = correction
+    ? { marker: correction.marker, from: correction.from, last: correction.last }
+    : null;
+  if (correction) {
+    const change = correction.from && frame.amount && correction.from !== frame.amount
+      ? `: ${correction.from} → ${frame.amount}` : '';
+    frame.why.unshift(`'${correction.marker}' → correction${change}`);
+  }
+  return frame;
+}
+
+function parseTokens(tokens, opts, endsAsQuestion) {
   const isQuestion = L.matches(L.QUESTION_START, tokens[0]) ||
     (endsAsQuestion && !L.matches(L.REQUEST_START, tokens[0]));
   const has = (cls) => tokens.some((t) => L.matches(cls, t));
   const indexOf = (cls) => tokens.findIndex((t) => L.matches(cls, t));
 
-  const amount = extractAmount(tokens, {
-    isCurrency: (t) => L.matches(L.CURRENCY, t),
-    expectAmount: Boolean(opts.expectAmount),
-  });
+  const amount = amountIn(tokens, opts);
   const found = findName(tokens, amount);
   const name = found ? found.name : null;
   const role = found ? found.role : null;
@@ -273,18 +350,46 @@ function parseUtterance(text, opts = {}) {
     full = false;
   }
 
+  // Money gate: things that make a single entry a guess.
+  const conflicts = [];
+  const unitAt = tokens.findIndex((t, i) => i > 0 && L.matches(L.UNIT, t) &&
+    (isDigits(tokens[i - 1]) || isNumberWord(tokens[i - 1])));
+  if (unitAt !== -1 && !(amount && amount.nearCurrency)) conflicts.push('quantity');
+  if (amount && amount.groups > 1) conflicts.push('two_amounts');
+  if (found && found.paired) conflicts.push('two_names');
+
+  const value = amount ? Math.round(amount.value * 100) / 100 : null;
+  const why = [];
+  if (intent) {
+    const word = (DECIDERS[intent] || []).map((cls) => tokens.find((t) => L.matches(cls, t))).find(Boolean);
+    why.push(word ? `'${word}' → ${INTENT_LABEL[intent]}` : `→ ${INTENT_LABEL[intent]}`);
+  }
+  if (name) why.push(`'${name}' → name`);
+  if (amount) why.push(`'${tokens.slice(amount.start, amount.end + 1).join(' ')}' → ${value}`);
+  if (unitAt !== -1) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' → quantity, not money`);
+  if (conflicts.includes('two_amounts')) why.push('two amounts heard');
+  if (conflicts.includes('two_names')) why.push('two names heard');
+
   return {
     intent,
     name,
-    amount: amount ? Math.round(amount.value * 100) / 100 : null,
+    amount: value,
     full,
     negated: has(L.NEGATION),
+    // "kal Ramesh 200 dega": a promise to pay, read as a debt but checked
+    // before writing, because nothing was taken today.
+    promise: intent === INTENTS.CREDIT && later === 'give' && !has(L.TAKE) && !has(L.CREDIT_WEAK) &&
+      (has(L.HINDI_WILL_GIVE) || has(L.LATER_WORD)),
     isQuestion,
     asksTotal: has(L.TOTAL),
     newAccount: has(L.NEW_ACCOUNT),
     yes: has(L.YES),
     no: has(L.NO),
+    reverse: has(L.REVERSE),
     tokens,
+    unknown: found ? found.unknown : [],
+    conflicts,
+    why,
   };
 }
 

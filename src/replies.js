@@ -49,6 +49,16 @@ const TEMPLATES = {
     askAmount: ({ name }) => (name ? `${name} के लिए कितने रुपये?` : 'कितने रुपये?'),
     askName: () => 'किसके खाते में?',
     askWhose: () => 'किसका हिसाब देखना है?',
+    confirmNew: ({ name }) => `${name} का नया खाता खोलूं? हां या नहीं बोलिए।`,
+    cancelled: () => 'ठीक है, सवाल छोड़ दिया। कुछ नहीं लिखा।',
+    corrected: ({ name, amount, type, balance }) =>
+      `ठीक किया: ${name}, ${money(amount)} रुपये ${type === 'credit' ? 'उधार' : 'जमा'}। ${balanceLine('hi', name, balance)}`,
+    twoAmounts: ({ name }) => `${name ? `${name}, ` : ''}दो रकम सुनीं। एक एंट्री के कितने रुपये?`,
+    confirmRepeat: ({ name, amount, intent }) =>
+      `${name}, ${money(amount)} रुपये ${intent === 'PAYMENT' ? 'जमा' : 'उधार'} अभी लिखा था। दोबारा लिखूं? हां या नहीं बोलिए।`,
+    whichOne: ({ name, options }) => `कौन से ${name}? ${options.join(' या ')}?`,
+    confirmEntry: ({ name, amount, intent }) =>
+      `${name}, ${money(amount)} रुपये ${intent === 'PAYMENT' ? 'जमा' : 'उधार'}, सही है? हां या नहीं बोलिए।`,
     askType: ({ name, amount }) => `${name}, ${money(amount)} रुपये। उधार या जमा?`,
     badAmount: () => 'यह रकम सही नहीं लग रही। रकम दोबारा बोलिए।',
     negated: () => 'मैंने कुछ नहीं लिखा। जो हुआ वह बोलिए, जैसे: रमेश ने 100 रुपये दिए।',
@@ -78,6 +88,16 @@ const TEMPLATES = {
     askAmount: ({ name }) => (name ? `How many rupees for ${name}?` : 'How many rupees?'),
     askName: () => 'Whose account?',
     askWhose: () => 'Whose account do you want to see?',
+    confirmNew: ({ name }) => `Open a new account for ${name}? Say yes or no.`,
+    cancelled: () => 'Okay, I dropped that question. Nothing was written.',
+    corrected: ({ name, amount, type, balance }) =>
+      `Corrected: ${name}, ${money(amount)} rupees ${type === 'credit' ? 'credit' : 'payment'}. ${balanceLine('en', name, balance)}`,
+    twoAmounts: ({ name }) => `I heard two amounts${name ? ` for ${name}` : ''}. How many rupees for this entry?`,
+    confirmRepeat: ({ name, amount, intent }) =>
+      `I just wrote ${money(amount)} rupees ${intent === 'PAYMENT' ? 'payment' : 'credit'} for ${name}. Write it again? Say yes or no.`,
+    whichOne: ({ name, options }) => `Which ${name}: ${options.join(' or ')}?`,
+    confirmEntry: ({ name, amount, intent }) =>
+      `${name}, ${money(amount)} rupees ${intent === 'PAYMENT' ? 'payment' : 'credit'}. Is that right? Say yes or no.`,
     askType: ({ name, amount }) => `${name}, ${money(amount)} rupees. Is that credit or a payment?`,
     badAmount: () => 'That amount does not look right. Please say the amount again.',
     negated: () => 'I did not write anything. Tell me what did happen, for example: Ramesh paid 100 rupees.',
@@ -91,4 +111,14 @@ function reply(lang, key, data = {}) {
   return table[key](data);
 }
 
-module.exports = { reply, money, LANGS };
+/** Two words for a routine entry: "Ramesh, 200. Kul 650." */
+function shortReply(lang, { name, amount, type, balance }) {
+  const en = lang === 'en';
+  const paid = type === 'payment' ? (en ? ' paid' : ' जमा') : '';
+  const left = balance < 0
+    ? (en ? `Advance ${money(-balance)}.` : `एडवांस ${money(-balance)}।`)
+    : (en ? `Total ${money(balance)}.` : `कुल ${money(balance)}।`);
+  return en ? `${name}, ${money(amount)}${paid}. ${left}` : `${name}, ${money(amount)}${paid}। ${left}`;
+}
+
+module.exports = { reply, shortReply, money, LANGS };
