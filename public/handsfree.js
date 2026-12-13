@@ -15,7 +15,11 @@
   // in a crowd Vosk can run a neighbour's last words into the front of it.
   // ponytail: a plain text match, no keyword spotter; misheard wake words are missed, not guessed.
   // Smoke check (macOS Lekha voice, crowd behind): 3 of 4 came out मुंशी / मुंशी जी, one मंशा.
-  const WAKE = /(?:^|\s)(?:मुंशी|मुँशी|मुन्शी|मुंसी|मुनशी|मंशा|munshi)(?:\s?(?:जी|ji))?(?=\s|$|[,।.!?])[\s,।.!?]*/i;
+  const W = '(?:मुंशी|मुँशी|मुन्शी|मुंसी|मुनशी|मंशा|munshi)';
+  const WAKE = new RegExp(`(?:^|\\s)${W}(?:\\s?(?:${W}|जी|ji))*(?=\\s|$|[,।.!?])[\\s,।.!?]*`, 'i');
+  // The offline ear listens for these alone: far quicker and surer than hearing every
+  // Hindi word. The entry itself goes to the accurate ear the wake word opens.
+  const WAKE_WORDS = ['मुंशी', 'मुँशी', 'मुन्शी', 'मुनशी', 'जी'];
 
   let on = false;
   let handlers = {};
@@ -109,6 +113,7 @@
       await ear().start({
         continuous: true,
         raw: true, // no filters while waiting for "Munshi": they can swallow a quick wake word
+        only: WAKE_WORDS,
         onPartial: (text, info) => hear(text, info, false),
         onFinal: (text, info) => hear(text, info, true),
         onError: fail,

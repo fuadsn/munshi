@@ -128,20 +128,21 @@
    * onPartial(text, { level }), onFinal(text, { level, confidence }): level is
    * the sentence's speech level (see level()), confidence see confidence().
    * `raw: true` turns the browser's noise / echo / gain filters off (the wake word).
+   * `only`: hear just these words (and "[unk]" for anything else): the wake word.
    */
-  async function start({ names = [], grammar = false, continuous = false, raw = false, onPartial, onFinal, onError } = {}) {
+  async function start({ names = [], grammar = false, only = null, continuous = false, raw = false, onPartial, onFinal, onError } = {}) {
     stop();
     const s = { done: false, recognizer: null, stream: null, context: null, processor: null, stopAt: 0, levels: [], fed: 0 };
     session = s;
     try {
       await prepare();
-      const words = grammar ? SHOP_WORDS.concat(names.filter((n) => /[ऀ-ॿ]/.test(n)), ['[unk]']) : null;
+      const words = only ? only.concat(['[unk]']) : grammar ? SHOP_WORDS.concat(names.filter((n) => /[ऀ-ॿ]/.test(n)), ['[unk]']) : null;
       s.recognizer = words ? new model.KaldiRecognizer(RATE, JSON.stringify(words)) : new model.KaldiRecognizer(RATE);
       // Per-word confidences in each final, for confidence().
       if (typeof s.recognizer.setWords === 'function') s.recognizer.setWords(true);
       let last = '';
       s.recognizer.on('partialresult', (m) => {
-        const text = (m.result.partial || '').trim();
+        const text = (m.result.partial || '').replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
         // While a cut() is on its way, partials are still the utterance it took.
         if (s.done || s.skip || !text || text === last) return;
         last = text;

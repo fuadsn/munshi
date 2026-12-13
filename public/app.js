@@ -747,7 +747,7 @@
           if (i === parts.length - 1) utterance.onend = once;
           // Stopped on purpose (the owner took the mic): no follow-up.
           utterance.onerror = (e) => {
-            if (e.error === 'interrupted' || e.error === 'canceled') reply.onDone = null;
+            if ((e.error === 'interrupted' || e.error === 'canceled') && !reply.capped) reply.onDone = null;
             if (i === parts.length - 1 || !synth.pending) once();
           };
           synth.speak(utterance);
@@ -762,7 +762,9 @@
         const watch = setInterval(() => {
           if (called || speak.current !== reply) { clearInterval(watch); return; }
           quiet = synth.speaking || synth.pending ? 0 : quiet + 1;
-          if (quiet >= 3 || ++ticks > cap) { clearInterval(watch); once(); }
+          if (quiet >= 3) { clearInterval(watch); once(); }
+          // Out of time: silence it first, so the unfiltered wake ear never hears Munshi itself.
+          else if (++ticks > cap) { clearInterval(watch); reply.capped = true; synth.cancel(); once(); }
         }, 400);
       } catch (_) {
         // A broken speech engine must never block the ledger: the reply is on screen.
@@ -1102,6 +1104,13 @@
     };
     rec.abort = end;
     rec.start = () => {
+      // The offline ear has no silence timer of its own: nothing heard in 7 s is no
+      // speech (the wake word comes back), and a sentence is cut at 15 s.
+      let heard = false;
+      if (ear === window.MunshiOfflineEar) {
+        setTimeout(() => { if (!heard && !ended) { if (rec.onerror) rec.onerror({ error: 'no-speech' }); end(); } }, 7000);
+        setTimeout(() => { if (!ended) ear.stop(); }, 15000);
+      }
       ear.start({
         ...earOptions(),
         onFlush: warmStream,
@@ -1112,7 +1121,7 @@
           end();
         },
         // A far voice never reaches the live card or the commit.
-        onPartial: (text, { level } = {}) => { if (voiceBand(level) !== 'far') result(text, false); },
+        onPartial: (text, { level } = {}) => { heard = true; if (voiceBand(level) !== 'far') result(text, false); },
         onFinal: (text, { level, confidence } = {}) => {
           if (ended) return;
           const band = voiceBand(level);
