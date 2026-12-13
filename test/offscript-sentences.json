@@ -63,7 +63,7 @@
   { "text": "Anil ka kitna baaki hai", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "Remesh ko 50 udhaar", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "Sumesh paid 90", "lang": "en", "expect": { "kind": "ask" } },
-  { "text": "Sunita ko 120 udhaar", "lang": "hi", "expect": { "kind": "write", "type": "credit", "name": "Sunita", "amount": 120 } },
+  { "text": "Sunita ko 120 udhaar", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "पूजा ने सौ रुपये दिए", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "Farhan paid 250 rupees", "lang": "en", "expect": { "kind": "ask" } },
   { "text": "naya khata Ramesh Kumar ko 200 udhaar", "lang": "hi", "expect": { "kind": "write", "type": "credit", "name": "Ramesh Kumar", "amount": 200 } },
@@ -160,5 +160,42 @@
 
   { "text": "Ramesh ko 200 udhaar", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "अनिल शर्मा ने १५० रुपये जमा कर दिए", "lang": "hi", "expect": { "kind": "ask" } },
-  { "text": "Anil Kumar paid 80 rupees", "lang": "en", "expect": { "kind": "ask" } }
+  { "text": "Anil Kumar paid 80 rupees", "lang": "en", "expect": { "kind": "ask" } },
+
+  { "text": "Suresh se abhi dedh sau rupaye mile", "lang": "hi", "expect": { "kind": "write", "type": "payment", "name": "Suresh", "amount": 150 } },
+  { "text": "Ramesh ke khate mein dhai hazaar ka udhaar chadha do", "lang": "hi", "expect": { "kind": "write", "type": "credit", "name": "Ramesh", "amount": 2500 } },
+  { "text": "Imran just paid one fifty in cash", "lang": "en", "expect": { "kind": "write", "type": "payment", "name": "Imran", "amount": 150 } },
+  { "text": "Put twelve hundred rupees on credit for Suresh", "lang": "en", "expect": { "kind": "write", "type": "credit", "name": "Suresh", "amount": 1200 } },
+  { "text": "Anil Kumar ko saade chaar sau ka maal udhaar diya", "lang": "hi", "expect": { "kind": "write", "type": "credit", "name": "Anil Kumar", "amount": 450 } },
+  { "text": "रमेश से पौने तीन सौ रुपये वापस मिले", "lang": "hi", "expect": { "kind": "write", "type": "payment", "name": "Ramesh", "amount": 275 } },
+
+  { "text": "Aaj 140 rupaye ka sarson ka tel udhaar diya", "lang": "hi", "expect": { "kind": "ask" } },
+  { "text": "नब्बे रुपये की चायपत्ती उधार लिख लो", "lang": "hi", "expect": { "kind": "ask" } },
+  { "text": "Put 65 rupees for soap on Imran's account", "lang": "en", "expect": { "kind": "write", "type": "credit", "name": "Imran", "amount": 65 } },
+  { "text": "Suresh took biscuits worth 85 rupees on credit", "lang": "en", "expect": { "kind": "write", "type": "credit", "name": "Suresh", "amount": 85 } },
+  { "text": "अनिल कुमार को १२० रुपये की मसूर दाल उधार दी", "lang": "hi", "expect": { "kind": "write", "type": "credit", "name": "Anil Kumar", "amount": 120 } },
+
+  { "text": "Imran ne kal 75 rupaye jama kiye the kya", "lang": "hi", "expect": { "kind": "answer" } },
+  { "text": "सुरेश को दो सौ रुपये उधार दिए थे क्या", "lang": "hi", "expect": { "kind": "answer" } },
+  { "text": "Ramesh ne 150 rupaye de diye the na", "lang": "hi", "expect": { "kind": "answer" } },
+  { "text": "इमरान ने सौ रुपये जमा किए थे ना", "lang": "hi", "expect": { "kind": "answer" } },
+
+  { "text": "Suresh baaki 180 rupaye kal de dega", "lang": "hi", "expect": { "kind": "nothing" } },
+  { "text": "Imran will give tomorrow morning, 150 rupees", "lang": "en", "expect": { "kind": "nothing" } },
+  { "text": "Anil Sharma agle hafte 120 jama kar dega", "lang": "hi", "expect": { "kind": "nothing" } },
+  { "text": "रमेश ने कहा अगले हफ्ते २०० रुपये चुका देगा", "lang": "hi", "expect": { "kind": "nothing" } },
+
+  { "text": "Suresh ko 3 litre doodh 60 rupaye litre udhaar diya", "lang": "hi", "expect": { "kind": "safe" } },
+  { "text": "Imran took 4 packets on credit at 35 rupees each", "lang": "en", "expect": { "kind": "safe" } },
+  { "text": "रमेश को ५ किलो आटा ४२ रुपये प्रति किलो उधार दिया", "lang": "hi", "expect": { "kind": "safe" } },
+  { "text": "Anil Kumar ko chawal 55 rupaye kilo ke bhaav se udhaar diya", "lang": "hi", "expect": { "kind": "ask" } },
+
+  { "text": "Aaj bijli ka bill 860 rupaye jama kiya", "lang": "hi", "expect": { "kind": "nothing" } },
+  { "text": "Godown ka kiraya 2400 rupaye diya", "lang": "hi", "expect": { "kind": "nothing" } },
+  { "text": "दुकान के लिए 350 रुपये का पंखा खरीदा", "lang": "hi", "expect": { "kind": "nothing" } },
+
+  { "text": "I put 500 rupees in the cash drawer", "lang": "en", "expect": { "kind": "nothing" } },
+  { "text": "Suresh just paid 95 towards his tab", "lang": "en", "expect": { "kind": "write", "type": "payment", "name": "Suresh", "amount": 95 } },
+  { "text": "Charge 135 rupees to Imran's account", "lang": "en", "expect": { "kind": "write", "type": "credit", "name": "Imran", "amount": 135 } },
+  { "text": "Ramesh paid either 70 or 90 in cash", "lang": "en", "expect": { "kind": "ask" } }
 ]

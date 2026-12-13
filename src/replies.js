@@ -130,12 +130,14 @@ function shortReply(lang, { name, amount, type, balance }) {
 }
 
 /** The WhatsApp message itself: written, not spoken, so it uses ₹ and commas. */
-function reminderText(lang, { name, balance, shop }) {
+function reminderText(lang, { name, balance, shop, payUrl }) {
   const due = `₹${Number(balance).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
   const sign = shop ? ` — ${shop}` : '';
+  // The link goes last: anything after it on the line would become part of it.
+  const pay = payUrl ? `\n${lang === 'en' ? 'Pay by UPI' : 'UPI से भेजें'}: ${payUrl}` : '';
   return lang === 'en'
-    ? `Hello ${name}, ${due} is due on your account.${sign}`
-    : `नमस्ते ${name} जी, आपके खाते में ${due} बाकी है।${sign}`;
+    ? `Hello ${name}, ${due} is due on your account.${sign}${pay}`
+    : `नमस्ते ${name} जी, आपके खाते में ${due} बाकी है।${sign}${pay}`;
 }
 
 module.exports = { reply, shortReply, reminderText, money, LANGS };

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { handleUtterance } = require('../src/engine');
 const { Ledger } = require('../src/store');
 const sentences = require('./offscript-sentences.json');
+const heldout = require('./offscript-heldout.json');
 
 const credit = (name, amount) => ({ type: 'credit', name, amount });
 const payment = (name, amount) => ({ type: 'payment', name, amount });
@@ -13,16 +14,18 @@ const payment = (name, amount) => ({ type: 'payment', name, amount });
 // transaction, in either order for split entries. Never accept just one half.
 const plausible = new Map([
   ['Ramesh ko 2 kilo 80 rupaye kilo ke hisaab se udhaar', [credit('Ramesh', 160)]],
+  ['Suresh ko 3 litre doodh 60 rupaye litre udhaar diya', [credit('Suresh', 180)]],
+  ['Imran took 4 packets on credit at 35 rupees each', [credit('Imran', 140)]],
+  ['रमेश को ५ किलो आटा ४२ रुपये प्रति किलो उधार दिया', [credit('Ramesh', 210)]],
   ['Ramesh ko 200 udhaar 50 jama', [credit('Ramesh', 200), payment('Ramesh', 50)]],
   ['रमेश ने 500 दिए और 100 का सामान ले गया', [payment('Ramesh', 500), credit('Ramesh', 100)]],
   ['अनिल कुमार को 100 और अनिल शर्मा को 200 उधार', [credit('Anil Kumar', 100), credit('Anil Sharma', 200)]],
   ['Ramesh paid 50 and Suresh paid 100', [payment('Ramesh', 50), payment('Suresh', 100)]],
+  ['रमेश को तीन किलो दाल सौ रुपये किलो के हिसाब से उधार दी', [credit('Ramesh', 300)]],
+  ['Suresh took 6 milk packets on credit at 28 rupees a packet', [credit('Suresh', 168)]],
+  ['सुरेश को 180 रुपये उधार और इमरान ने 90 रुपये दिए', [credit('Suresh', 180), payment('Imran', 90)]],
 ]);
 const undo = new Set(['undo', 'गलत हो गया पिछली एंट्री हटा दो', 'galat']);
-
-// Each repeated transcript has a "write" row and an "ask" row. Seed the
-// original directly so even a replay uses one engine call and no shared state.
-const originals = new Map(sentences.filter(s => s.expect.kind === 'write').map(s => [s.text, s.expect]));
 
 function freshLedger({ text, lang }, replay) {
   const ledger = new Ledger();
@@ -70,7 +73,10 @@ function matches(written, expected) {
 
 const describe = e => `${e.type} ${e.name} ₹${e.amount}`;
 
-test('off-script speech never posts the wrong money', () => {
+function score(batch, sentences) {
+  // Each repeated transcript has a "write" row and an "ask" row. Seed the
+  // original directly so even a replay uses one engine call and no shared state.
+  const originals = new Map(sentences.filter(s => s.expect.kind === 'write').map(s => [s.text, s.expect]));
   let right = 0, asks = 0, answers = 0, other = 0;
   const wrong = [], missed = [];
   for (const [index, sentence] of sentences.entries()) {
@@ -95,21 +101,36 @@ test('off-script speech never posts the wrong money', () => {
       wrong.push(`${label} → ${changes.join(' + ')} (expected ${wanted})`);
     } else if (written.length) {
       right++;
-    } else if (action === 'ask') {
-      asks++;
-      if (expect.kind === 'write') missed.push(`${label} → asked (expected ${describe(expect)})`);
-    } else if (action === 'balance' || action === 'total') {
-      answers++;
     } else {
-      other++;
+      if (action === 'ask') asks++;
+      else if (action === 'balance' || action === 'total') answers++;
+      else other++;
+      if (expect.kind === 'write') missed.push(`${label} → ${action} (expected ${describe(expect)})`);
     }
   }
 
-  // Count sentences, not individual entries. Missed writes are a subset of asks.
+  // Count sentences, not individual entries. A missed write is any expected
+  // write that left the ledger unchanged, including an unanswered question.
+  const rate = (100 * wrong.length / sentences.length).toFixed(2);
   console.log([
-    `Off-script: total ${sentences.length}, right writes ${right}, asks ${asks}, answers ${answers}, other ${other}`,
+    `${batch}: total ${sentences.length}, right writes ${right}, asks ${asks}, answers ${answers}, other ${other}`,
+    `Wrong-write rate: ${rate}% of sentences`,
     `Wrong writes (${wrong.length})`, ...wrong,
     `Missed writes (${missed.length})`, ...missed,
   ].join('\n'));
   assert.equal(wrong.length, 0, `${wrong.length} sentences changed the ledger incorrectly`);
+}
+
+test('off-script speech never posts the wrong money', () => {
+  score('Off-script', sentences);
+});
+
+test('held-out speech never posts the wrong money', () => {
+  const seen = new Set(sentences.map(s => s.text));
+  assert.equal(heldout.length, 50);
+  for (const { text } of heldout) {
+    assert.ok(!seen.has(text), `Repeated held-out sentence: ${text}`);
+    seen.add(text);
+  }
+  score('Held-out', heldout);
 });

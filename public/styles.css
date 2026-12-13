@@ -326,8 +326,8 @@ button { cursor: pointer; touch-action: manipulation; }
   .brand-mark { display: none; }
   .lang-switch button { padding: 0 11px; font-size: 0.9rem; }
   /* The keyboard is up: give the input the room. */
-  body:has(#typeInput:focus) { padding-bottom: 0; }
-  body:has(#typeInput:focus) .mic-wrap { display: none; }
+  body:has(#typeInput:focus, .shop-form input:focus) { padding-bottom: 0; }
+  body:has(#typeInput:focus, .shop-form input:focus) .mic-wrap { display: none; }
 }
 
 /* ---------- wide screens ---------- */
@@ -342,3 +342,14 @@ button { cursor: pointer; touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   .mic, .mic.is-listening::after, .mc-enter { animation: none; transition: none; }
 }
+
+/* ---------- your shop (name and UPI ID) ---------- */
+
+.shop-settings { margin-top: 22px; }
+.typing .shop-form { display: grid; gap: 6px; }
+.shop-form label { font-weight: 700; color: var(--muted); font-size: 0.95rem; margin-top: 6px; }
+.shop-hint { color: var(--muted); font-size: 0.95rem; }
+.shop-hint:empty { display: none; }
+.mc-upi { color: var(--paid); font-weight: 700; font-size: 0.95rem; text-align: center; }
+/* The reminder text carries a long pay link. */
+.mc[data-state="remind"] .mc-question { white-space: pre-line; overflow-wrap: anywhere; }

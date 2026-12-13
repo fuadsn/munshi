@@ -30,6 +30,21 @@ const CONFIRMABLE = new Set([INTENTS.CREDIT, INTENTS.PAYMENT, INTENTS.BALANCE, I
 // The server's placeholder shop name: a reminder signed "My Shop" is worse than none.
 const PLACEHOLDER_SHOP = 'My Shop';
 
+// A UPI ID (VPA) like "ramesh.kirana@okaxis"; public/pay.html checks the same.
+const UPI_ID = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
+const MAX_PAY_RUPEES = 1000000; // the pay page refuses more, so no link above it
+
+// The reminder's one-tap pay link: this app's /pay page, which opens the
+// payer's own UPI app. null without a valid UPI ID and an http(s) origin.
+function payLink(input, shop, balance) {
+  const vpa = typeof input.upiId === 'string' ? input.upiId.trim() : '';
+  const base = typeof input.payBase === 'string' ? input.payBase.trim().replace(/\/+$/, '') : '';
+  if (!UPI_ID.test(vpa) || !/^https?:\/\/[^\s/?#]+$/.test(base)) return null;
+  if (!(balance > 0 && balance <= MAX_PAY_RUPEES)) return null;
+  const q = (v) => encodeURIComponent(v);
+  return `${base}/pay?pa=${q(vpa)}&pn=${q(shop)}&am=${q(Number(balance).toFixed(2))}`;
+}
+
 function cleanPending(pending) {
   if (!pending || typeof pending !== 'object') return null;
   const out = {};
@@ -307,11 +322,12 @@ function handleUtterance(input, ledger) {
     if (!account) return nearMiss ? askWhichAccount(intent) : notFound();
     const balance = ledger.balanceOf(account.name);
     if (balance <= 0) return done('balance', 'remindNothing', { name: account.name, balance }, { heard, focus: account.name });
-    const shop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60) : '';
-    const text = reminderText(lang, {
-      name: nameForReply(account.name, lang), balance, shop: shop === PLACEHOLDER_SHOP ? '' : shop,
-    });
+    const typedShop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60) : '';
+    const shop = typedShop === PLACEHOLDER_SHOP ? '' : typedShop;
+    const payUrl = payLink(input, shop, balance);
+    const text = reminderText(lang, { name: nameForReply(account.name, lang), balance, shop, payUrl });
     const reminder = { name: account.name, balance, text, url: `https://wa.me/?text=${encodeURIComponent(text)}` };
+    if (payUrl) reminder.payUrl = payUrl;
     return done('remind', 'remind', { name: account.name, balance }, { heard, focus: account.name, reminder });
   }
 
@@ -384,6 +400,16 @@ function handleUtterance(input, ledger) {
 
     if (!amount) return done('ask', 'askAmount', { name: account ? account.name : name }, { heard, pending: { intent, name: account ? account.name : name, ask: 'amount' } });
     if (!Ledger.validAmount(amount)) return done('ask', 'badAmount', {}, { heard, pending: { intent, name: account ? account.name : name, ask: 'amount' } });
+
+    // A name that is not in the book never opens an account on its own
+    // ("sarson ka tel", "cash drawer" are not customers): ask first, and a yes
+    // writes the entry. "naya khata ..." said outright is that yes.
+    if (!account && !frame.checked && !frame.newAccount) {
+      why.push(`'${name}' is not in the book → asked before opening an account`);
+      return done('ask', 'confirmNew', { name, amount }, {
+        heard, pending: { ask: 'entry', intent, name, amount, newAccount: true },
+      });
+    }
 
     // Read back before writing when: "2 kilo chawal 200 ka" (check the money,
     // not the kilos); an amount far above this customer's usual; the same

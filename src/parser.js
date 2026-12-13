@@ -29,7 +29,7 @@ const KEYWORD_CLASSES = [
   L.CURRENCY, L.REMIND, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
-  L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE,
+  L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE, L.PER,
 ];
 
 // For `why`: the words that can decide each intent, strongest first.
@@ -140,8 +140,12 @@ function findName(tokens, amount) {
     return null;
   };
 
-  // A run sitting next to a case marker is almost certainly the name.
-  let run = runs.find((r) => roleOf(r)) || runs[0];
+  // A run sitting next to a case marker is almost certainly the name. "for"
+  // and "of" are the weakest markers ("65 rupees for soap on Imran's account"),
+  // and a run named as an account is the strongest.
+  const weak = (r) => roleOf(r) === 'possessive' && !L.matches(M.possessiveAfter, tokens[r.end + 1]);
+  let run = runs.find((r) => L.matches(M.accountAfter, tokens[r.end + 1])) ||
+    runs.find((r) => roleOf(r) && !weak(r)) || runs.find((r) => roleOf(r)) || runs[0];
   let role = roleOf(run);
   const chosen = run;
   // "Ramesh aur Suresh ko 100": two people, so whose account is unclear.
@@ -274,9 +278,14 @@ function parseUtterance(text, opts = {}) {
 
 function parseTokens(tokens, opts, endsAsQuestion) {
   // "Suresh ne 100 diye kya": a sentence-final "kya" asks, even with no "?".
+  // So does a tag after a past or present auxiliary: "de diye the na",
+  // "jama kiye the ना", "baaki hai na". ("likh do na" is a request: it writes.)
+  const last = tokens[tokens.length - 1];
+  const tagged = ['na', 'naa', 'ना', 'नां'].includes(last) &&
+    ['the', 'thi', 'tha', 'hai', 'hain', 'थे', 'थी', 'था', 'है', 'हैं'].includes(tokens[tokens.length - 2]);
   const isQuestion = L.matches(L.QUESTION_START, tokens[0]) ||
     (endsAsQuestion && !L.matches(L.REQUEST_START, tokens[0])) ||
-    (tokens.length > 1 && (tokens[tokens.length - 1] === 'kya' || tokens[tokens.length - 1] === 'क्या'));
+    (tokens.length > 1 && (last === 'kya' || last === 'क्या')) || tagged;
   const has = (cls) => tokens.some((t) => L.matches(cls, t));
   const indexOf = (cls) => tokens.findIndex((t) => L.matches(cls, t));
 
@@ -373,10 +382,16 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const conflicts = [];
   const unitAt = tokens.findIndex((t, i) => i > 0 && L.matches(L.UNIT, t) &&
     (isDigits(tokens[i - 1]) || isNumberWord(tokens[i - 1])));
-  // "2 kilo 80 rupaye kilo ke hisaab se": 80 is a price per kilo. The total is
-  // read back as quantity x price, never written as it stands.
-  const perUnit = Boolean(amount) && tokens.slice(amount.end + 1).some((t) => L.matches(L.UNIT, t));
-  if (unitAt !== -1 && (perUnit || !(amount && amount.nearCurrency))) conflicts.push('quantity');
+  // "2 kilo 80 rupaye kilo ke hisaab se", "35 rupees each", "55 rupaye kilo ke
+  // bhaav se", "ek ka": the amount is a unit price. The total is read back as
+  // quantity x price; with no quantity it is asked for. Never written as is.
+  const rest = amount ? tokens.slice(amount.end + 1) : [];
+  const counted = (t) => Boolean(t) && (isDigits(t) || isNumberWord(t));
+  const perUnit = Boolean(amount) && rest.some((t, k) => L.matches(L.PER, t) ||
+    (L.matches(L.UNIT, t) && !counted(rest[k - 1])) ||
+    ((t === 'ek' || t === 'एक') && (rest[k + 1] === 'ka' || rest[k + 1] === 'का')) ||
+    (['hisaab', 'hisab', 'हिसाब'].includes(t) && (rest[k + 1] === 'se' || rest[k + 1] === 'से')));
+  if (perUnit || (unitAt !== -1 && !(amount && amount.nearCurrency))) conflicts.push('quantity');
   if (amount && amount.groups > 1) conflicts.push('two_amounts');
   if (found && found.paired) conflicts.push('two_names');
 
@@ -385,14 +400,16 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     ? Number(tokens[unitAt - 1]) : null;
   const unitPrice = value;
   if (quantity) value = Math.round(quantity * unitPrice * 100) / 100;
+  else if (perUnit) value = null; // a price with no quantity: the total is unknown, so ask
   const why = [];
   if (intent) {
     const word = (DECIDERS[intent] || []).map((cls) => tokens.find((t) => L.matches(cls, t))).find(Boolean);
     why.push(word ? `'${word}' → ${INTENT_LABEL[intent]}` : `→ ${INTENT_LABEL[intent]}`);
   }
   if (name) why.push(`'${name}' → name`);
-  if (amount) why.push(`'${tokens.slice(amount.start, amount.end + 1).join(' ')}' → ${quantity ? unitPrice : value}`);
+  if (amount) why.push(`'${tokens.slice(amount.start, amount.end + 1).join(' ')}' → ${perUnit ? unitPrice : value}`);
   if (quantity) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' × ${unitPrice} → ${value}, read back`);
+  else if (perUnit) why.push(`${unitPrice} is a price per unit; total not said → asked`);
   else if (unitAt !== -1) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' → quantity, not money`);
   if (conflicts.includes('two_amounts')) why.push('two amounts heard');
   if (conflicts.includes('two_names')) why.push('two names heard');

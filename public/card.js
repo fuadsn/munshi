@@ -11,14 +11,14 @@
       final: '✓ खाते में लिखा', asking: 'एक सवाल', answer: 'बाकी', error: 'समझ नहीं आया',
       timing: (ms) => `सुना → लिखा ${ms} ms`, learned: 'सीखा', undo: 'वापस लें',
       errorText: 'माइक दबाकर दोबारा बोलिए।', credit: 'उधार', payment: 'जमा',
-      remind: 'याद दिलाएं', send: 'WhatsApp पर भेजें',
+      remind: 'याद दिलाएं', send: 'WhatsApp पर भेजें', upi: 'UPI link जुड़ा है',
     },
     en: {
       listening: 'Listening…', forming: 'Listening…', provisional: 'Writing · say it again to change',
       final: '✓ Written', asking: 'Quick question', answer: 'Balance', error: "Didn't catch that",
       timing: (ms) => `heard → written ${ms} ms`, learned: 'learned', undo: 'Undo',
       errorText: 'Tap the mic and say it again.', credit: 'Credit', payment: 'Payment',
-      remind: 'Reminder', send: 'Send on WhatsApp',
+      remind: 'Reminder', send: 'Send on WhatsApp', upi: 'UPI link included',
     },
   };
   const DEFAULT_GRACE_MS = 3000; // ponytail: guess until app.js passes model.graceMs
@@ -44,7 +44,7 @@
       status: el('span', 'mc-status'), time: el('span', 'mc-time'), learned: el('span', 'mc-learned'),
       live: el('p', 'mc-live'), name: el('span', 'mc-name'), type: el('span', 'mc-type'),
       amount: el('p', 'mc-amount'), question: el('p', 'mc-question'), why: el('p', 'mc-why'),
-      grace: el('div', 'mc-grace'), undo: el('button', 'mc-undo'), send: el('a', 'mc-send'),
+      grace: el('div', 'mc-grace'), undo: el('button', 'mc-undo'), send: el('a', 'mc-send'), upi: el('p', 'mc-upi'),
     };
     const top = el('div', 'mc-top');
     top.append(parts.status, parts.time, parts.learned);
@@ -57,7 +57,7 @@
     parts.send.target = '_blank';
     parts.send.rel = 'noopener';
     container.classList.add('mc');
-    container.replaceChildren(top, parts.live, who, parts.amount, parts.question, parts.send, parts.why, parts.grace, parts.undo);
+    container.replaceChildren(top, parts.live, who, parts.amount, parts.question, parts.send, parts.upi, parts.why, parts.grace, parts.undo);
     return parts;
   }
 
@@ -113,6 +113,7 @@
     const url = state === 'remind' && model.reminder && String(model.reminder.url || '');
     if (url && url.startsWith('https://wa.me/')) parts.send.href = url; else parts.send.removeAttribute('href');
     set(parts.send, parts.send.hasAttribute('href') ? w.send : '');
+    set(parts.upi, parts.send.hasAttribute('href') && model.reminder.payUrl ? w.upi : '');
     if (before !== state) {
       container.classList.remove('mc-enter');
       void container.offsetWidth;

@@ -84,6 +84,18 @@
 
       <h3 data-i18n="recentEntries"></h3>
       <ul class="entries" id="recent"></ul>
+
+      <details class="typing shop-settings" id="shopSettings">
+        <summary data-i18n="shopSettings"></summary>
+        <form id="shopForm" class="shop-form" autocomplete="off" novalidate>
+          <label for="shopNameInput" data-i18n="shopNameLabel"></label>
+          <input type="text" id="shopNameInput" maxlength="60">
+          <label for="upiInput" data-i18n="upiLabel"></label>
+          <input type="text" id="upiInput" maxlength="320" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ramesh.kirana@okaxis">
+          <p class="shop-hint" id="shopHint" role="status"></p>
+          <button type="submit" data-i18n="save"></button>
+        </form>
+      </details>
     </section>
   </main>
 

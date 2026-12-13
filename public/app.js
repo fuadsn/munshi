@@ -51,6 +51,18 @@
   const STORE_KEY = 'munshi.ledger';
   try { state.store = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (_) { state.store = null; }
 
+  // "Your shop": name and UPI ID, under their own key so "Start fresh" keeps them.
+  const SHOP_KEY = 'munshi.shop';
+  const UPI_ID = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
+  let shop = {};
+  try { shop = JSON.parse(localStorage.getItem(SHOP_KEY) || '{}') || {}; } catch (_) { shop = {}; }
+  let serverShopName = '';
+  // For the engine: the name that signs a reminder, and the UPI ID that adds a pay link.
+  const shopInput = () => ({
+    ...(shop.name ? { shopName: shop.name } : {}),
+    ...(shop.upi && UPI_ID.test(shop.upi) ? { upiId: shop.upi, payBase: location.origin } : {}),
+  });
+
   const $ = (id) => document.getElementById(id);
   const el = {
     shopName: $('shopName'), langSwitch: $('langSwitch'), mic: $('micButton'), micLabel: $('micLabel'),
@@ -59,6 +71,7 @@
     typeInput: $('typeInput'), speakToggle: $('speakToggle'), total: $('totalAmount'), totalSub: $('totalSub'),
     undo: $('undoButton'), demoNote: $('demoNote'), customers: $('customers'), recent: $('recent'),
     reset: $('resetButton'), storageNote: $('storageNote'), footNote: $('footNote'),
+    shopForm: $('shopForm'), shopNameInput: $('shopNameInput'), upiInput: $('upiInput'), shopHint: $('shopHint'),
   };
 
   const t = (key, ...args) => {
@@ -212,7 +225,8 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // `state` is ignored by a server that stores the ledger itself.
-      body: JSON.stringify({ ...body, state: state.store }),
+      // The shop's settings ride along, so a server-side engine can add the pay link too.
+      body: JSON.stringify({ ...body, ...shopInput(), state: state.store }),
       signal,
     });
     if (!res.ok) {
@@ -246,8 +260,10 @@
 
   // Run the engine here and keep its ledger. Throws if core.js fails, before anything is kept.
   function runLocal(input) {
-    // The shop's name signs a payment reminder.
-    const out = core().handle({ lang: state.lang, pending: state.pending, shopName: el.shopName.textContent, ...input }, state.store);
+    // The shop's name signs a payment reminder; its UPI ID adds a pay link.
+    const out = core().handle({
+      lang: state.lang, pending: state.pending, shopName: el.shopName.textContent, ...shopInput(), ...input,
+    }, state.store);
     const result = out.result; // carries `ledger` (the snapshot), like /api/utterance
     if (!result || !result.ledger || !out.ledgerData) throw new Error('core.js returned no ledger');
     state.rev += 1;
@@ -1081,6 +1097,27 @@
     state.speakOn = el.speakToggle.checked;
     if (!state.speakOn && synth) synth.cancel();
   });
+
+  // "Your shop": a name set here wins over the server's.
+  function showShop() {
+    el.shopName.textContent = shop.name || serverShopName;
+    el.shopNameInput.value = shop.name || '';
+    el.upiInput.value = shop.upi || '';
+  }
+  el.shopForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = el.shopNameInput.value.trim().slice(0, 60);
+    const upi = el.upiInput.value.trim();
+    if (upi && !UPI_ID.test(upi)) {
+      el.shopHint.textContent = t('upiInvalid');
+      el.upiInput.focus();
+      return;
+    }
+    shop = { name, upi };
+    try { localStorage.setItem(SHOP_KEY, JSON.stringify(shop)); } catch (_) { /* private mode: kept in memory */ }
+    showShop();
+    el.shopHint.textContent = t('shopSaved');
+  });
   async function undoLast() {
     try {
       let result = null;
@@ -1141,6 +1178,8 @@
     let saved = null;
     try { saved = localStorage.getItem('munshi.lang'); } catch (_) { /* private mode */ }
     const data = await loadLedger();
+    serverShopName = (data && data.shopName) || '';
+    showShop();
     state.lang = LANGS.includes(saved) ? saved : (data && LANGS.includes(data.defaultLang) ? data.defaultLang : 'hi');
     renderStaticText();
     renderLedger();

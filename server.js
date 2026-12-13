@@ -174,8 +174,9 @@ function createApp(options) {
       if (pathname === '/api/utterance' && req.method === 'POST') {
         const body = await readJson(req);
         const ledger = ledgerFor(body);
-        // The shop's name signs a payment reminder.
-        const result = handleUtterance({ ...body, shopName: SHOP_NAME }, ledger);
+        // The shop's name signs a payment reminder; one set in the app wins.
+        const shopName = typeof body.shopName === 'string' && body.shopName.trim() ? body.shopName : SHOP_NAME;
+        const result = handleUtterance({ ...body, shopName }, ledger);
         return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot() }));
       }
 

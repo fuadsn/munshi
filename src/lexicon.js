@@ -70,7 +70,7 @@ const PAY_STRONG = wordClass(
 // (finale spec 4): "Ramesh ko 200 karza" asks "udhaar ya jama?", the answer is
 // remembered in the ledger's memory.words, and the next "karza" needs no question.
 const CREDIT_STRONG = wordClass(
-  'udhaar udhar udhari udhaari credit loan loans borrowed borrow borrows borrowing उधार उधारी क्रेडिट लोन',
+  'udhaar udhar udhari udhaari credit loan loans borrowed borrow borrows borrowing charge charged charges debit debited उधार उधारी क्रेडिट लोन',
   ['കടം', 'കടമ', 'പറ്റ്', 'പറ്റിൽ', 'പറ്റില'],
 );
 
@@ -163,6 +163,8 @@ const UNIT = wordClass(
   'pack packs packet dozen darjan piece pieces pc pcs bori bag bags bottle bottles botal dabba dabbe dibba box ' +
   'किलो केजी ग्राम लीटर पैकेट दर्जन बोरी बोतल डब्बा डिब्बा पीस',
 );
+// "35 rupees each", "55 rupaye kilo ke bhaav se": the amount is a unit price.
+const PER = wordClass('each per prati har bhaav bhav bhaw rate हर प्रति भाव रेट');
 // "Ramesh aur Suresh": two people in one sentence.
 const AND = wordClass('aur and or ya और या');
 
@@ -190,6 +192,8 @@ const MARKERS = {
   sourceBefore: wordClass('from'),
   possessiveAfter: wordClass('ka ki ke का की के'),
   otherBefore: wordClass('of for by'),
+  // "Imran's account", "Ramesh khata": the account named is the customer.
+  accountAfter: wordClass('account khata khaata khate khaate खाता खाते अकाउंट'),
 };
 
 // Function words and shop filler that can never be part of a customer name.
@@ -248,5 +252,5 @@ module.exports = {
   QUESTION_START, REQUEST_START, NEGATION,
   LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,
   HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, FIRST_PERSON, MARKERS, STOPWORDS,
-  UNIT, AND, CORRECTION_PAIRS, CORRECTION_WORDS, CORRECTION_WEAK, REVERSE, REMIND, WILL_GO, PROMISE,
+  UNIT, AND, CORRECTION_PAIRS, CORRECTION_WORDS, CORRECTION_WEAK, REVERSE, REMIND, WILL_GO, PROMISE, PER,
 };

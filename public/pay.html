@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d5a44">
+  <meta name="robots" content="noindex">
+  <title>UPI payment · UPI भुगतान</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    /* The app's look; this page has no mic bar to make room for. */
+    body { padding: 0 0 calc(24px + env(safe-area-inset-bottom)); }
+    .pay { max-width: 480px; margin: 16px auto; padding: 0 12px; }
+    .pay .card { display: grid; gap: 14px; padding: 22px 18px; }
+    .pay-amount { font-size: 2.8rem; font-weight: 800; line-height: 1.15; color: var(--paid); font-variant-numeric: tabular-nums; }
+    .pay-to { font-size: 1.35rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+    .pay-sub { color: var(--muted); font-size: 1rem; }
+    .pay-vpa {
+      font-size: 1.15rem; font-weight: 700; padding: 10px 12px; border-radius: 12px;
+      background: var(--brand-soft); color: var(--brand); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all;
+    }
+    .pay-go {
+      display: block; padding: 18px; border-radius: 14px; background: var(--paid); color: var(--card);
+      font-size: 1.35rem; font-weight: 800; text-align: center; text-decoration: none; line-height: 1.35;
+    }
+    .pay-go:active { filter: brightness(0.92); }
+    .pay-copy {
+      min-height: 52px; border-radius: 14px; border: 2px solid var(--line); background: transparent;
+      font-weight: 700; font-size: 1.05rem;
+    }
+    .pay-note { color: var(--muted); font-size: 0.9rem; }
+    .pay-error { color: var(--credit); font-size: 1.2rem; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main class="pay">
+    <section class="card" id="pay" aria-live="polite"></section>
+  </main>
+  <script>
+    (function () {
+      'use strict';
+      // Opens the payer's own UPI app with the amount filled in. Nothing here
+      // sends or charges money: the payer checks and approves in their app.
+      var UPI_ID = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
+      var AMOUNT = /^\d{1,7}(\.\d{1,2})?$/; // plain digits only: no "1e5", "0x10" or spaces
+      var box = document.getElementById('pay');
+      var q = new URLSearchParams(location.search);
+      var pa = (q.get('pa') || '').trim();
+      var pn = (q.get('pn') || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60);
+      var amText = (q.get('am') || '').trim();
+      var am = AMOUNT.test(amText) ? Number(amText) : NaN;
+
+      function add(tag, cls, text) {
+        var n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        box.appendChild(n);
+        return n;
+      }
+
+      if (!UPI_ID.test(pa) || !(am > 0 && am <= 1000000)) {
+        add('p', 'pay-error', 'यह भुगतान लिंक सही नहीं है।');
+        add('p', 'pay-error', 'This payment link is not valid.');
+        add('p', 'pay-sub', 'दुकान से नया लिंक मांगें। / Ask the shop for a new link.');
+        return;
+      }
+
+      var due = '₹' + am.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+      var payee = pn || pa;
+      add('p', 'pay-amount', due);
+      add('p', 'pay-to', payee + ' को भेजें');
+      add('p', 'pay-to', 'Pay ' + due + ' to ' + payee);
+      add('p', 'pay-sub', 'UPI ID (पैसे इसी को जाएंगे / money goes to):');
+      add('p', 'pay-vpa', pa);
+
+      var link = 'upi://pay?pa=' + encodeURIComponent(pa) + '&pn=' + encodeURIComponent(payee) +
+        '&am=' + am.toFixed(2) + '&cu=INR&tn=Khata%20payment';
+      var go = add('a', 'pay-go', 'UPI ऐप से भेजें · Pay with UPI app');
+      go.href = link;
+
+      var copy = add('button', 'pay-copy', 'UPI ID कॉपी करें · Copy UPI ID');
+      copy.type = 'button';
+      copy.addEventListener('click', function () {
+        var done = function () { copy.textContent = 'कॉपी हो गया · Copied'; };
+        // No clipboard on plain http: the UPI ID above is selectable instead.
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pa).then(done, function () { copy.textContent = 'ऊपर से कॉपी करें · Copy it from above'; });
+        } else {
+          copy.textContent = 'ऊपर से कॉपी करें · Copy it from above';
+        }
+      });
+
+      add('p', 'pay-note', 'iPhone या कंप्यूटर पर: UPI ID कॉपी करके अपने UPI ऐप में ' + due + ' भेजें।');
+      add('p', 'pay-note', 'On iPhone or a computer: copy the UPI ID and send ' + due + ' from your UPI app.');
+    })();
+  </script>
+</body>
+</html>

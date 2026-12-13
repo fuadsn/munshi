@@ -10,7 +10,12 @@ const { Ledger } = require('../src/store');
 const { handleUtterance } = require('../src/engine');
 const { createApp } = require('../server');
 
-function conversation(ledger = new Ledger()) {
+function conversation(...names) {
+  // Start with just the requested customers, without adding money or undo history.
+  const ledger = Ledger.fromData({
+    customers: names.map(name => ({ name, key: Ledger.keyFor(name) })),
+    entries: [],
+  });
   let pending = null;
   const say = (text, lang = 'hi', alternatives = []) => {
     const result = handleUtterance({ text, lang, pending, alternatives }, ledger);
@@ -21,7 +26,7 @@ function conversation(ledger = new Ledger()) {
 }
 
 test('credit, payment and balance keep a running total', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('रमेश');
   assert.equal(say('रमेश को 200 रुपये उधार').action, 'credit');
   assert.equal(say('रमेश को 150 रुपये उधार').action, 'credit');
   assert.equal(say('रमेश ने 100 रुपये दिए').action, 'payment');
@@ -30,7 +35,7 @@ test('credit, payment and balance keep a running total', () => {
 });
 
 test('the same person is found again in another language', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   say('Ramesh took 200 rupees on credit', 'en');
   say('रमेश को 50 रुपये उधार', 'hi');
   say('രമേശ് 100 രൂപ തന്നു', 'ml');
@@ -39,7 +44,7 @@ test('the same person is found again in another language', () => {
 });
 
 test('a missing amount is asked for and filled by the next sentence', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Kiran');
   const ask = say('Kiran ko udhaar likho');
   assert.equal(ask.action, 'ask');
   assert.equal(ask.pending.ask, 'amount');
@@ -48,31 +53,61 @@ test('a missing amount is asked for and filled by the next sentence', () => {
 });
 
 test('a name and amount without a verb asks credit or payment', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Sunita');
   assert.equal(say('Sunita 500').pending.ask, 'type');
   assert.equal(say('udhaar').action, 'credit');
   assert.equal(ledger.balanceOf('Sunita'), 500);
 });
 
 test('an amount alone asks whose account, then what kind', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Farhan');
   assert.equal(say('300 rupaye').pending.ask, 'name');
   assert.equal(say('Farhan').pending.ask, 'type');
   assert.equal(say('udhaar').action, 'credit');
   assert.equal(ledger.balanceOf('Farhan'), 300);
 });
 
-test('a payment from an unknown name is not written down', () => {
+test('credit for a new name waits for haan and writes nothing on nahi', () => {
   const { ledger, say } = conversation();
-  say('Ramesh ko 200 udhaar');
+  const empty = ledger.snapshot();
+  const ask = say('Sunita ko 120 udhaar');
+  assert.equal(ask.action, 'ask');
+  assert.match(ask.reply, /नया खाता/);
+  assert.deepEqual(ask.pending, { ask: 'entry', intent: 'CREDIT', name: 'Sunita', amount: 120, newAccount: true });
+  assert.deepEqual(ledger.snapshot(), empty);
+
+  const yes = say('haan');
+  assert.equal(yes.action, 'credit');
+  assert.equal(yes.pending, null);
+  const written = ledger.snapshot();
+  assert.equal(written.summary.customerCount, 1);
+  assert.equal(written.summary.entryCount, 1);
+  assert.deepEqual(written.recent.map(({ name, type, amount }) => ({ name, type, amount })),
+    [{ name: 'Sunita', type: 'credit', amount: 120 }]);
+
+  const next = say('Farhan ko 250 udhaar');
+  assert.equal(next.action, 'ask');
+  assert.equal(next.pending.newAccount, true);
+  assert.deepEqual(ledger.snapshot(), written);
+  const no = say('nahi');
+  assert.equal(no.action, 'cancelled');
+  assert.equal(no.pending, null);
+  assert.deepEqual(ledger.snapshot(), written);
+});
+
+test('a payment from an unknown name is not written down', () => {
+  const { ledger, say } = conversation('Ramesh');
+  assert.equal(say('Ramesh ko 200 udhaar').action, 'credit');
+  const before = ledger.snapshot();
   const result = say('Farhan ne 100 diye');
   assert.equal(result.action, 'not_found');
+  assert.deepEqual(ledger.snapshot(), before);
   assert.equal(ledger.summary().entryCount, 1);
   assert.equal(ledger.summary().customerCount, 1);
 });
 
 test('stray words stuck to a name do not open a second account', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 300 udhaar');
   // What speech-to-text really produced for "Ramesh gave..." and friends.
   assert.equal(say('Ramesh made 200 rupees credit.', 'en').action, 'credit');
@@ -84,7 +119,7 @@ test('stray words stuck to a name do not open a second account', () => {
 });
 
 test('a short form finds the one longer account it belongs to', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh Das');
   say('Ramesh Das ko 300 udhaar');
   say('Ramesh ko 100 udhaar');
   assert.equal(ledger.summary().customerCount, 1);
@@ -93,7 +128,7 @@ test('a short form finds the one longer account it belongs to', () => {
 
 test('a near-miss name is confirmed with yes or no, never guessed', () => {
   // yes -> the existing account
-  let { ledger, say } = conversation();
+  let { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 300 udhaar');
   const asked = say('Remesh ko 200 udhaar');
   assert.equal(asked.action, 'ask');
@@ -105,7 +140,7 @@ test('a near-miss name is confirmed with yes or no, never guessed', () => {
   assert.equal(ledger.balanceOf('Ramesh'), 500);
 
   // no -> confirm the new account before writing the credit
-  ({ ledger, say } = conversation());
+  ({ ledger, say } = conversation('Kiran'));
   say('Kiran ko 300 udhaar');
   const before = ledger.snapshot();
   assert.equal(say('Karan took 200 rupees on credit', 'en').action, 'ask');
@@ -120,7 +155,7 @@ test('a near-miss name is confirmed with yes or no, never guessed', () => {
   assert.equal(ledger.balanceOf('Kiran'), 300);
 
   // a payment or a balance question for a near miss asks too
-  ({ ledger, say } = conversation());
+  ({ ledger, say } = conversation('Suresh'));
   say('Suresh ko 200 udhaar');
   assert.equal(say('How much does Sumesh owe', 'en').action, 'ask');
   assert.match(say('yes', 'en').reply, /Suresh owes 200/);
@@ -136,7 +171,7 @@ test('a near-miss name is confirmed with yes or no, never guessed', () => {
 });
 
 test('"naya khata" opens a separate account even when a similar one exists', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 300 udhaar');
   assert.equal(say('naya khata Ramesh Kumar ko 200 udhaar').action, 'credit');
   assert.equal(ledger.summary().customerCount, 2);
@@ -147,12 +182,12 @@ test('"naya khata" opens a separate account even when a similar one exists', () 
 test('everyday Hindi and Hinglish that used to fall through', () => {
   const settle = ['रमेश ने फुल पेमेंट कर दिया।', 'रमेश का पूरा हिसाब हो गया।', 'रमेश गेव फुल मनी इन एडवांस।', 'Ramesh ne pura paisa advance de diya.'];
   for (const text of settle) {
-    const { ledger, say } = conversation();
+    const { ledger, say } = conversation('Ramesh');
     say('Ramesh ko 450 udhaar');
     assert.equal(say(text).action, 'payment', text);
     assert.equal(ledger.balanceOf('Ramesh'), 0, text);
   }
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh', 'Sunita');
   say('Ramesh ko 450 udhaar');
   say('Sunita ko 120 udhaar');
   assert.equal(say('सबका मिलाकर कितना उधार है?').action, 'total');
@@ -184,7 +219,7 @@ test('a wide sample of shop Hindi lands on the right kind of entry', () => {
   };
   for (const [kind, sentences] of Object.entries(expectations)) {
     for (const text of sentences) {
-      const { ledger, say } = conversation();
+      const { ledger, say } = conversation('Ramesh', 'Sunita');
       say('Ramesh ko 450 udhaar');
       say('Sunita ko 120 udhaar');
       const result = say(text);
@@ -204,9 +239,11 @@ test('a wide sample of shop Hindi lands on the right kind of entry', () => {
 });
 
 test('undo removes the last entry and an account left empty', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 200 udhaar');
-  say('Biju ko 80 udhaar');
+  assert.equal(say('Biju ko 80 udhaar').pending.newAccount, true);
+  assert.equal(say('haan').action, 'credit');
+  assert.equal(ledger.balanceOf('Biju'), 80);
   assert.equal(say('पिछली एंट्री हटाओ').action, 'undone');
   assert.equal(ledger.summary().customerCount, 1);
   assert.equal(ledger.balanceOf('Ramesh'), 200);
@@ -215,7 +252,7 @@ test('undo removes the last entry and an account left empty', () => {
 });
 
 test('totals, settled accounts and advances are reported', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh', 'Sunita');
   say('Ramesh ko 500 udhaar');
   say('Sunita ko 120 udhaar');
   assert.match(say('kul kitna baaki hai').reply, /620/);
@@ -225,14 +262,14 @@ test('totals, settled accounts and advances are reported', () => {
 });
 
 test('a better speech alternative wins over a garbled first guess', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   const result = say('ramesh code to hundred', 'en', ['Ramesh ko 200 rupaye udhaar']);
   assert.equal(result.action, 'credit');
   assert.equal(ledger.balanceOf('Ramesh'), 200);
 });
 
 test('noise and oversized amounts change nothing', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   assert.equal(say('blah blah', 'en').action, 'unknown');
   assert.equal(say('', 'en').action, 'unknown');
   assert.equal(say('Ramesh ko 99999999 udhaar').action, 'ask');
@@ -240,20 +277,20 @@ test('noise and oversized amounts change nothing', () => {
 });
 
 test('replies come back in the language that was spoken', () => {
-  const { say } = conversation();
+  const { say } = conversation('Ramesh');
   assert.match(say('Ramesh took 200 rupees on credit', 'en').reply, /credit for Ramesh/);
   assert.match(say('रमेश को 200 रुपये उधार', 'hi').reply, /उधार लिख दिया/);
 });
 
 test('an English reply spells a Hindi-script name so an English voice can read it', () => {
-  const { say } = conversation();
+  const { say } = conversation('इमरान');
   say('इमरान को 1200 रुपये उधार', 'hi');
   const reply = say('How much does Imran owe', 'en').reply;
   assert.equal(reply, 'Imran owes 1200 rupees.');
 });
 
 test('"paid everything" settles whatever is due without an amount', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Sunita');
   say('Sunita ko 120 udhaar');
   say('Sunita ko 80 udhaar');
   const paid = say('Sunita ne poora paisa de diya');
@@ -273,7 +310,7 @@ test('"Ramesh paid in full" clears the whole account, in many phrasings', () => 
     ['रमेश का उधार खत्म', 'hi'], ['Ramesh ne sab chuka diya', 'hi'], ['Ramesh ka hisaab clear kar do', 'hi'],
   ];
   for (const [text, lang] of phrasings) {
-    const { ledger, say } = conversation();
+    const { ledger, say } = conversation('Ramesh', 'Sunita');
     say('Ramesh ko 300 udhaar');
     say('Ramesh ko 150 udhaar');
     say('Sunita ko 120 udhaar');
@@ -293,7 +330,7 @@ test('a question about the book never changes the book', () => {
     ['Ramesh poora paisa dega', 'hi'],
   ];
   for (const [text, lang] of questions) {
-    const { ledger, say } = conversation();
+    const { ledger, say } = conversation('Ramesh');
     say('Ramesh ko 450 udhaar');
     const result = say(text, lang);
     assert.ok(['balance', 'total'].includes(result.action), `${text} -> ${result.action}`);
@@ -301,7 +338,7 @@ test('a question about the book never changes the book', () => {
     assert.equal(ledger.balanceOf('Ramesh'), 450, text);
   }
   // A polite request is still a request, even with a question mark.
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 450 udhaar');
   assert.equal(say('Can you add 200 rupees to Ramesh account?', 'en').action, 'credit');
   assert.equal(say('Could you undo the last entry?', 'en').action, 'undone');
@@ -309,7 +346,7 @@ test('a question about the book never changes the book', () => {
 });
 
 test('something that did not happen is never written down', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 200 udhaar');
   assert.equal(say('Ramesh ne 100 rupaye nahi diye').action, 'negated');
   assert.equal(say('Ramesh did not pay 100 rupees', 'en').action, 'negated');
@@ -317,7 +354,7 @@ test('something that did not happen is never written down', () => {
 });
 
 test('"Ramesh has to give me 100" adds to what he owes instead of recording a payment', () => {
-  const { ledger, say } = conversation();
+  const { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 250 udhaar');
   const english = say('Ramesh has to give me uh 100 rupees', 'en');
   assert.equal(english.action, 'credit');
@@ -331,7 +368,7 @@ test('"Ramesh has to give me 100" adds to what he owes instead of recording a pa
 });
 
 test('"who owes the most" answers with the total and the largest account', () => {
-  const { say } = conversation();
+  const { say } = conversation('Ramesh', 'Sunita');
   say('Ramesh ko 500 udhaar');
   say('Sunita ko 120 udhaar');
   assert.match(say('Who owes the most', 'en').reply, /Ramesh, 500/);
@@ -365,7 +402,11 @@ test('HTTP API: main screen, utterance, undo, reset guard, path traversal', asyn
     assert.equal(home.status, 200);
     assert.match(await home.text(), /Munshi/);
 
-    const said = await (await post('/api/utterance', { text: 'Ramesh ko 200 udhaar', lang: 'hi' })).json();
+    const ask = await (await post('/api/utterance', { text: 'Ramesh ko 200 udhaar', lang: 'hi' })).json();
+    assert.equal(ask.action, 'ask');
+    assert.equal(ask.pending.newAccount, true);
+    assert.equal(ask.ledger.summary.entryCount, 0);
+    const said = await (await post('/api/utterance', { text: 'haan', lang: 'hi', pending: ask.pending })).json();
     assert.equal(said.action, 'credit');
     assert.equal(said.ledger.summary.totalOutstanding, 200);
 
@@ -434,8 +475,14 @@ test('a host that pre-parses the request body (Vercel) is handled', async () => 
   const first = await call('/api/ledger', {});
   assert.equal(first.status, 200);
   assert.equal(first.json.storage, 'browser');
-  const said = await call('/api/utterance', { text: 'Biju took 50 rupees on credit', lang: 'en', state: first.json.state });
+  const ask = await call('/api/utterance', { text: 'Biju took 50 rupees on credit', lang: 'en', state: first.json.state });
+  assert.equal(ask.json.action, 'ask');
+  assert.equal(ask.json.pending.newAccount, true);
+  assert.deepEqual(ask.json.state, first.json.state);
+  const said = await call('/api/utterance', { text: 'yes', lang: 'en', pending: ask.json.pending, state: ask.json.state });
   assert.equal(said.json.action, 'credit');
+  assert.equal(said.json.entry.name, 'Biju');
+  assert.equal(said.json.entry.amount, 50);
   const asString = await call('/api/utterance', JSON.stringify({ text: 'undo', lang: 'en', state: said.json.state }));
   assert.equal(asString.json.action, 'undone');
 });
@@ -571,10 +618,16 @@ test('listening early writes nothing when the server keeps the ledger', async ()
     assert.equal(typeof early.timing.sttMs, 'number');
     assert.equal(ledger.summary().entryCount, 0);
 
-    // Once the sentence is over, the page has the server write what was heard.
-    const written = await post('/api/utterance', { text: early.heard, lang: 'en' });
+    // Once the sentence is over, the server still needs consent to open Kiran's account.
+    const ask = await post('/api/utterance', { text: early.heard, lang: 'en' });
+    assert.equal(ask.action, 'ask');
+    assert.match(ask.reply, /open a new account for Kiran/i);
+    assert.equal(ask.pending.newAccount, true);
+    assert.equal(ledger.summary().entryCount, 0);
+    const written = await post('/api/utterance', { text: 'yes', lang: 'en', pending: ask.pending });
     assert.equal(written.action, 'credit');
     assert.equal(ledger.summary().entryCount, 1);
+    assert.equal(ledger.balanceOf('Kiran'), 300);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await new Promise((resolve) => sarvam.server.close(resolve));
@@ -596,9 +649,18 @@ test('with browser storage an early answer is complete and still writes nothing 
     const first = await post('/api/ledger', {});
     const early = await post('/api/voice', { audio, lang: 'en', dryRun: true, state: first.state });
     // The whole answer comes back at once: the page keeps it only if the sentence ended there.
-    assert.equal(early.action, 'credit');
+    assert.equal(early.action, 'ask');
+    assert.match(early.reply, /open a new account for Kiran/i);
+    assert.equal(early.pending.newAccount, true);
     assert.equal(early.dryRun, undefined);
-    assert.equal(early.ledger.summary.totalOutstanding, 870);
+    assert.equal(early.ledger.summary.totalOutstanding, 570);
+    assert.deepEqual(early.state, first.state);
+    const written = await post('/api/utterance', { text: 'yes', lang: 'en', pending: early.pending, state: early.state });
+    assert.equal(written.action, 'credit');
+    assert.equal(written.entry.name, 'Kiran');
+    assert.equal(written.entry.amount, 300);
+    assert.equal(written.ledger.summary.entryCount, first.summary.entryCount + 1);
+    assert.equal(written.ledger.summary.totalOutstanding, 870);
     // Thrown away by the page, it leaves no trace: the same state gives the same starting ledger.
     const again = await post('/api/ledger', { state: first.state });
     assert.equal(again.summary.totalOutstanding, 570);
