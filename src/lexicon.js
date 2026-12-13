@@ -290,10 +290,14 @@ const REDUCE = wordClass(
 
 // "set / change Ramesh's balance to 300": never part of a name.
 const SET_WORDS = wordClass('set change make update correct');
+// Malayalam "clear it" verbs and "his / her / them": never part of a name.
+const ML_CLEAR = wordClass('ക്ലിയർ ചെയ്യൂ ചെയ്യ് ചെയ്യുക ചെയ്യണം ചെയ്തേക്ക് ചെയ്തോ ആക്കൂ ആക്ക് ആക്കുക തീർക്കൂ തീർക്കുക തീർത്തേക്ക് ' +
+  'അവന്റെ അവളുടെ അവളിന്റെ അയാളുടെ അവരുടെ അദ്ദേഹത്തിന്റെ അവന് അവൾക്ക് അയാൾക്ക് അവർക്ക് അവൻ അവൾ അയാൾ അവർ');
 
 module.exports = {
   REDUCE,
   SET_WORDS,
+  ML_CLEAR,
   matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, OPENING, PAY_STRONG, CREDIT_STRONG,
   GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, YES, NO, NEW_ACCOUNT, STATE_AFTER_SETTLE,
   QUESTION_START, REQUEST_START, NEGATION,

@@ -296,7 +296,7 @@
   function engineHere(input, store) {
     // The shop's name signs a payment reminder; its UPI ID adds a pay link.
     const out = core().handle({
-      lang: state.lang, pending: state.pending, shopName: el.shopName.textContent, ...shopInput(), ...input,
+      lang: state.lang, pending: state.pending, last: lastCustomer, shopName: el.shopName.textContent, ...shopInput(), ...input,
     }, store);
     // out.result carries `ledger` (the snapshot), like /api/utterance
     if (!out.result || !out.result.ledger || !out.ledgerData) throw new Error('core.js returned no ledger');
@@ -344,7 +344,7 @@
         console.warn('[munshi] local engine failed, asking the server', err);
       }
     }
-    return api('/api/utterance', { text, alternatives, lang: state.lang, pending: state.pending, ...doubt });
+    return api('/api/utterance', { text, alternatives, lang: state.lang, pending: state.pending, last: lastCustomer, ...doubt });
   }
 
   async function loadLedger() {
@@ -604,6 +604,7 @@
     owner.heard = null;
     state.pending = result.pending;
     state.focus = result.focus;
+    if (result.focus) lastCustomer = result.focus; // "her / his" next time
     state.ledger = { ...state.ledger, ...result.ledger };
     showResultCard(result, turn);
   }
@@ -676,6 +677,7 @@
 
   // Nothing heard after a tap: say so, and listen once more (once per tap, so a quiet shop never loops).
   let sayAgainLeft = 0;
+  let lastCustomer = null; // the last customer an answer was about, for "her / his"
   let sorryLeft = 2; // re-opens after a "sorry" with no question open
   function askAgainAloud() {
     if (sayAgainLeft <= 0 || document.hidden) { showNotice(t('micNoSpeech')); return; }

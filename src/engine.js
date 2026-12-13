@@ -12,7 +12,7 @@
  *     first one that forms a complete, valid command wins.
  */
 
-const { parseUtterance, INTENTS } = require('./parser');
+const { parseUtterance, INTENTS, LAST_CUSTOMER } = require('./parser');
 const { reply, shortReply, summaryReply, reminderText, LANGS } = require('./replies');
 const { shopSummary } = require('./hisaab');
 const { Ledger } = require('./store');
@@ -293,6 +293,11 @@ function handleUtterance(input, ledger) {
   const understood = understand(candidates, pending, malayalam);
   const heard = understood.text;
   let frame = understood.frame;
+  // "അവളുടെ ക്ലിയർ ചെയ്യൂ": the customer on screen last. Always read back with the name said aloud.
+  if (frame.name === LAST_CUSTOMER) {
+    const last = typeof input?.last === 'string' && input.last.trim() ? ledger.resolve(input.last.trim()) : null;
+    frame = { ...frame, name: last ? last.name : null, uncertain: true };
+  }
   uncertain ||= frame.uncertain === true;
   why = [...(frame.why || [])];
 

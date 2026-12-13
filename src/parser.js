@@ -31,7 +31,7 @@ const KEYWORD_CLASSES = [
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
   L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE, L.PER,
-  L.FUTURE_TIME, L.AND, L.GOODS, L.REDUCE, L.SET_WORDS,
+  L.FUTURE_TIME, L.AND, L.GOODS, L.REDUCE, L.SET_WORDS, L.ML_CLEAR,
 ];
 
 // For `why`: the words that can decide each intent, strongest first.
@@ -404,13 +404,24 @@ function parseSummary(tokens) {
 // A Malayalam verb ending can turn a payment into a question, denial or
 // promise. Match the whole remaining phrase after extracting the name and
 // amount. Never let an unrecognised ending fall through to a credit keyword.
+// Stands for "the customer just talked about" (അവളുടെ, അവന്റെ); the engine puts the name in.
+const LAST_CUSTOMER = '@last';
+
 function parseMalayalam(tokens, text, opts) {
   const has = cls => tokens.some(t => L.matches(cls, t));
   const questionWord = t => L.matches(L.QUESTION, t) || /(?:ോ|ല്ലേ)$/.test(t);
   const isQuestion = /[?？]/.test(text) || tokens.some(questionWord) || has(L.QUESTION_START);
   const denied = has(L.NEGATION) || tokens.some(t => /(?:ില്ല|യില്ല|രുത്|േണ്ട|ണ്ടല്ല)$/.test(t));
   const amount = amountIn(tokens, opts);
-  const found = findName(tokens, amount);
+  let found = findName(tokens, amount);
+  // "അവളുടെ ക്ലിയർ ചെയ്യൂ": the customer just talked about. The engine fills in who, and reads it back.
+  const PRONOUN = {
+    'അവന്റെ': 'possessive', 'അവളുടെ': 'possessive', 'അവളിന്റെ': 'possessive', 'അയാളുടെ': 'possessive', 'അവരുടെ': 'possessive',
+    'അദ്ദേഹത്തിന്റെ': 'possessive', 'അവന്': 'recipient', 'അവൾക്ക്': 'recipient', 'അയാൾക്ക്': 'recipient', 'അവർക്ക്': 'recipient',
+    'അവൻ': null, 'അവൾ': null, 'അയാൾ': null, 'അവർ': null,
+  };
+  const pronounAt = tokens.findIndex(t => Object.hasOwn(PRONOUN, t));
+  if (!found && pronounAt !== -1) found = { name: LAST_CUSTOMER, start: pronounAt, end: pronounAt, role: PRONOUN[tokens[pronounAt]], unknown: [] };
   const name = found?.name || null;
   const frame = {
     tokens, name, amount: amount?.value ?? null, intent: null, full: false, isQuestion,
@@ -458,6 +469,11 @@ function parseMalayalam(tokens, text, opts) {
   if (/^(?:പഴയ ബാക്കി|പഴയ കടം)$/.test(rest)) return result(INTENTS.OPENING);
   if (/^(?:ബാക്കി|കടം) (?:ആക്കൂ|ആക്കുക)$/.test(rest)) {
     return name && amount && role !== 'recipient' ? result(null, { setTo: amount.value }) : ask();
+  }
+  // "രമേശിന്റെ (കടം) ക്ലിയർ ചെയ്യൂ" clears all of it; "50 രൂപ ക്ലിയർ ചെയ്യൂ" clears 50. Read back either way.
+  if (/^(?:(?:കടം|ബാക്കി|കണക്ക്|അക്കൗണ്ട്|പറ്റ്|(?:കടത്തിൽ|ബാക്കിയിൽ) ?നിന്ന്) )?(?:മുഴുവൻ |മുഴുവനും )?(?:(?:ക്ലിയർ|clear)(?: (?:ചെയ്യൂ|ചെയ്യ്|ചെയ്യുക|ചെയ്യണം|ചെയ്തേക്ക്|ചെയ്തോ|ആക്കൂ|ആക്ക്|ആക്കുക))?|തീർക്കൂ|തീർക്കുക|തീർത്തേക്ക്)$/.test(rest)) {
+    if (!name || role === 'recipient') return ask();
+    return amount ? result(INTENTS.PAYMENT, { uncertain: true }) : result(INTENTS.PAYMENT, { full: true, uncertain: true });
   }
   if (/^(?:(?:കടത്തിൽ|ബാക്കിയിൽ) ?നിന്ന് )?(?:കുറയ്ക്കൂ|കുറക്കൂ|കുറയ്ക്കുക)$/.test(rest)) {
     return result(INTENTS.PAYMENT, { uncertain: true });
@@ -891,4 +907,4 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   };
 }
 
-module.exports = { parseUtterance, INTENTS };
+module.exports = { parseUtterance, INTENTS, LAST_CUSTOMER };
