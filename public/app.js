@@ -753,6 +753,17 @@
           synth.speak(utterance);
           return utterance;
         });
+        // Some phones never say the reply ended. Without this the wake word would
+        // stay asleep for good: once the speaker has been quiet a moment, it is done.
+        // And never longer than the words could take (some report "speaking" forever).
+        let quiet = 0;
+        let ticks = 0;
+        const cap = Math.max(4000, text.length * 110) / 400;
+        const watch = setInterval(() => {
+          if (called || speak.current !== reply) { clearInterval(watch); return; }
+          quiet = synth.speaking || synth.pending ? 0 : quiet + 1;
+          if (quiet >= 3 || ++ticks > cap) { clearInterval(watch); once(); }
+        }, 400);
       } catch (_) {
         // A broken speech engine must never block the ledger: the reply is on screen.
         once();

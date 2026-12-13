@@ -38,6 +38,10 @@
   // "on" is the owner's choice. A session only lives while Vosk owns the mic.
   // stop() on the offline ear flushes a final, possibly after the next start.
   let session = null;
+  // A phone can refuse the mic for a moment right after another ear let it go:
+  // try again a few times before turning hands-free off. A "no" from the owner is final.
+  let retries = 0;
+  const RETRY_MS = 700;
 
   function pause() {
     const s = session;
@@ -58,7 +62,14 @@
   async function resume() {
     if (!on || session || document.hidden) return;
     const s = session = { started: false, timer: null, woke: false, alone: false };
-    const fail = (err) => { if (session === s) stop(err); };
+    const fail = (err) => {
+      if (session !== s) return;
+      const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+      if (denied || retries >= 3) { retries = 0; stop(err); return; }
+      retries += 1;
+      pause();
+      setTimeout(() => { if (handlers.canListen ? handlers.canListen() : true) resume(); }, RETRY_MS);
+    };
 
     // Partials and the final are revisions of one utterance. A final "Munshi"
     // keeps the original deadline. More words or a retraction cancel it.
@@ -102,7 +113,7 @@
         onFinal: (text, info) => hear(text, info, true),
         onError: fail,
       });
-      if (session === s) tell('onChange', true, null, 'listening');
+      if (session === s) { retries = 0; tell('onChange', true, null, 'listening'); }
     } catch (err) { fail(err); }
   }
 
