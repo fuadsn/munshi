@@ -591,15 +591,25 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   // "take 100 off". Not "kam daam pe", "bijli cut hai", "hair cut on credit".
   const DO_IT = ['karo', 'kar', 'kardo', 'kariye', 'kijiye', 'kijie', 'karna', 'do', 'de', 'dena', 'dijiye', 'lo', 'lijiye', 'le',
     'करो', 'कर', 'करना', 'कीजिए', 'दो', 'दे', 'देना', 'दीजिए', 'लो', 'लीजिए', 'ले'];
+  const FROM = ['se', 'से', 'from'];
+  const GAVE = ['took', 'bought', 'purchased', 'diya', 'diye', 'दिया', 'दिए', 'liya', 'liye', 'लिया', 'लिए', 'gaya', 'गया'];
+  const money = (t) => Boolean(t) && (isDigits(t) || isNumberWord(t) || L.matches(L.CURRENCY, t));
   const reduceAt = tokens.findIndex((t, i) => L.matches(L.REDUCE, t) && (
-    i === tokens.length - 1 || DO_IT.includes(tokens[i + 1]) || i === 0 || t === 'minus' || t === 'माइनस' ||
-    (t === 'off' && i > 0 && (isDigits(tokens[i - 1]) || L.matches(L.CURRENCY, tokens[i - 1])))));
-  const reduceDenied = reduceAt > 0 && ['na', 'ना', 'mat', 'मत', 'nahi', 'नहीं', 'not', 'dont', "don't", 'never'].includes(tokens[reduceAt - 1]);
+    i === 0 ||                                                         // "cut 100 from Ramesh", "reduce Ramesh by 100"
+    tokens.slice(0, i).some((w) => FROM.includes(w)) ||                // "udhaar se 100 cut karo", "khate se 100 kam"
+    (t === 'off' && money(tokens[i - 1])) ||                           // "take 100 off Ramesh"
+    ((t === 'minus' || t === 'माइनस') && (money(tokens[i + 1]) || money(tokens[i - 1]))) || // "Ramesh minus 100"
+    ((i === tokens.length - 1 || DO_IT.includes(tokens[i + 1])) &&     // "Ramesh ka 100 cut karo", "Ramesh 100 cut"
+      !tokens.some((w, k) => GAVE.includes(w) && k !== i + 1))));      // ...but not "kapda kaat kar udhaar diya"
+  // Any denial beside a cut word ("90 kam na karna", "mat kaato", "don't take 70 off"): nothing is written.
+  const NOT = ['na', 'ना', 'mat', 'मत', 'nahi', 'नहीं', 'not', 'dont', "don't", 'never'];
+  const reduceDenied = has(L.REDUCE) && tokens.some((t) => NOT.includes(t));
   let reduced = false;
-  if (name && reduceAt !== -1 && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || !intent ||
+  if (name && reduceDenied && (reduceAt !== -1 || tokens.some((t) => FROM.includes(t)))) {
+    intent = null; full = false;
+  } else if (name && reduceAt !== -1 && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || !intent ||
     (intent === INTENTS.BALANCE && amount))) {
-    if (has(L.NEGATION) || reduceDenied) { intent = null; full = false; } // "na kaatna", "mat kaato": nothing
-    else { intent = INTENTS.PAYMENT; full = false; reduced = true; }
+    intent = INTENTS.PAYMENT; full = false; reduced = true;
   }
 
   // "I owe Suraj 200", "note I owe Suraj", "what we owe Suraj": the shop owes him. Never an entry.
@@ -681,7 +691,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     name,
     amount: value,
     full,
-    negated: has(L.NEGATION),
+    negated: has(L.NEGATION) || (reduceDenied && !intent),
     // The frame describes a debt. The engine only reads the account.
     promise: Boolean(later) && (!intent || intent === INTENTS.CREDIT),
     isQuestion,

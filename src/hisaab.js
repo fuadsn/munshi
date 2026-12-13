@@ -50,7 +50,7 @@ function shopSummary(ledger, kind, now = Date.now()) {
 
   // "how much has everyone paid": each person's payments, biggest first.
   if (kind === 'allPaid') {
-    const paid = new Map();
+    const paid = new Map([...ledger.customers.keys()].map((key) => [key, 0]));
     for (const e of ledger.entries) if (e.type === 'payment') paid.set(e.key, (paid.get(e.key) || 0) + e.paise);
     const customers = [...paid].sort((a, b) => b[1] - a[1]).slice(0, 30)
       .map(([key, paise]) => ({ name: ledger.customers.get(key).name, balance: paise / 100 }));
