@@ -175,7 +175,8 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
   .b-spread { margin: 18px 10px 0; gap: 0; }
   .b-page { --c0: 44px; --cw: 72px; --pad: 8px; --cr: 12px; }
   .b-page.right { --c0: 44px; }
-  .bahi:not(.show-right) .b-page.right, .bahi.show-right .b-page.left { display: none; }
+  /* the phone shows only the people's page (and one person's khata), never today's page */
+  .bahi .b-page.left { display: none; }
   .bahi.show-right .b-back { display: flex; }
   .bahi.show-right .b-title { display: none; }
   .b-ph { justify-content: center; }
