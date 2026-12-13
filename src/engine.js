@@ -288,6 +288,21 @@ function handleUtterance(input, ledger) {
     };
   }
 
+  // "Ramesh ka udhaar 300 kar do": the balance becomes 300. The difference is written as
+  // one entry (so "galat" undoes it), only after a yes.
+  if (frame.setTo && frame.name) {
+    const account = ledger.resolve(frame.name);
+    if (!account) {
+      const entry = { name: frame.name, amount: frame.setTo, intent: INTENTS.OPENING, newAccount: true };
+      return done('ask', 'confirmOpening', entry, { heard, pending: { ask: 'entry', ...entry } });
+    }
+    const from = ledger.balanceOf(account.name);
+    const diff = Math.round((frame.setTo - from) * 100) / 100;
+    if (!diff) return done('balance', 'setSame', { name: account.name, balance: from }, { heard, focus: account.name });
+    const entry = { name: account.name, amount: Math.abs(diff), intent: diff < 0 ? INTENTS.PAYMENT : INTENTS.CREDIT };
+    return done('ask', 'confirmSet', { ...entry, from, to: frame.setTo }, { heard, focus: account.name, pending: { ask: 'entry', ...entry } });
+  }
+
   const readBack = (entry) => {
     why.push('low speech confidence → read back before writing');
     return done('ask', 'confirmHearing', entry, { heard, pending: { ask: 'entry', ...entry } });

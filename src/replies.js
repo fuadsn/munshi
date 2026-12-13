@@ -108,6 +108,9 @@ const TEMPLATES = {
     whichOne: ({ name, options }) => `कौन से ${name}? ${options.join(' या ')}?`,
     confirmEntry: ({ name, amount, intent }) =>
       `${name}, ${money(amount)} रुपये ${entryLabel.hi[intent.toLowerCase()]}, सही है? हां या नहीं बोलिए।`,
+    confirmSet: ({ name, from, to, amount, intent }) =>
+      `${name} का बाकी ${money(from)} से ${money(to)} रुपये कर दूं? ${money(amount)} रुपये ${entryLabel.hi[intent.toLowerCase()]} लिखूंगा। हां या नहीं?`,
+    setSame: ({ name, balance }) => `${name} का बाकी पहले से ${money(balance)} रुपये है।`,
     confirmHearing: ({ name, amount, intent, newAccount, amendId }) => {
       const entry = `${name}, ₹${money(amount)} ${entryLabel.hi[intent.toLowerCase()]}`;
       if (amendId) return `पिछली एंट्री बदलकर ${entry} लिखूँ?`;
@@ -166,6 +169,9 @@ const TEMPLATES = {
     whichOne: ({ name, options }) => `Which ${name}: ${options.join(' or ')}?`,
     confirmEntry: ({ name, amount, intent }) =>
       `${name}, ${money(amount)} rupees ${entryLabel.en[intent.toLowerCase()]}. Is that right? Say yes or no.`,
+    confirmSet: ({ name, from, to, amount, intent }) =>
+      `Change ${name}'s balance from ${money(from)} to ${money(to)} rupees? I'll write ${money(amount)} rupees ${entryLabel.en[intent.toLowerCase()]}. Yes or no?`,
+    setSame: ({ name, balance }) => `${name}'s balance is already ${money(balance)} rupees.`,
     confirmHearing: ({ name, amount, intent, newAccount, amendId }) => {
       const sum = `₹${money(amount)}`;
       const paid = intent === 'PAYMENT';

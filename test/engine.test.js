@@ -274,7 +274,9 @@ test('a better speech alternative wins over a garbled first guess', () => {
 
 test('noise and oversized amounts change nothing', () => {
   const { ledger, say } = conversation('Ramesh');
-  assert.equal(say('blah blah', 'en').action, 'unknown');
+  // Not understood: asked again twice, then the example sentence.
+  assert.equal(say('blah blah', 'en').action, 'ask');
+  assert.equal(say('blah', 'en').action, 'ask');
   assert.equal(say('', 'en').action, 'unknown');
   assert.equal(say('Ramesh ko 99999999 udhaar').action, 'ask');
   assert.equal(ledger.summary().entryCount, 0);

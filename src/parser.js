@@ -649,6 +649,46 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     full = false;
   }
 
+  // "Ramesh's udhaar is 300 instead of 700", "Ramesh ka baaki 300 kar do", "set Ramesh's balance to 300":
+  // the whole balance becomes this figure. The engine reads the change back before it writes the difference.
+  let setTo = null;
+  const BAL_WORD = ['baaki', 'baki', 'बाकी', 'balance', 'total', 'kul', 'कुल', 'टोटल', 'due', 'dues', 'outstanding', 'hisaab', 'hisab', 'हिसाब', 'owes'];
+  const UDH_WORD = ['udhaar', 'udhar', 'udhari', 'उधार', 'उधारी', 'credit'];
+  const balWordAt = tokens.findIndex((t) => BAL_WORD.includes(t) || UDH_WORD.includes(t));
+  // Only the customer's own balance: "Ramesh ka udhaar", "Ramesh's udhaar", "Ramesh ka baaki" -- never
+  // "Ramesh ko ... udhaar" (an entry) or "I owe Suraj" (the shop's own debt).
+  const nameLast = name ? name.toLowerCase().split(' ').pop() : '';
+  const balanceTalk = balWordAt > 0 && (BAL_WORD.includes(tokens[balWordAt]) ||
+    ['ka', 'ke', 'ki', 'का', 'के', 'की', nameLast].includes(tokens[balWordAt - 1]));
+  if (name && amount && amount.value !== null && balanceTalk && !isQuestion && !asksBalance && intent !== INTENTS.REMIND &&
+      !tokens.some((t) => L.matches(L.FIRST_PERSON, t))) {
+    const digitAt = (i) => i >= 0 && i < tokens.length && isDigits(tokens[i]);
+    // A figure said and taken back: "700 nahi", "not 700", "instead of 700".
+    const NO = ['nahi', 'nahin', 'नहीं', 'not'];
+    const noAt = tokens.findIndex((t) => NO.includes(t) || t === 'instead');
+    let dropped = -1;
+    if (noAt !== -1) {
+      // English takes the figure back after the word ("not 700", "instead of 700"), Hindi before it ("700 nahi").
+      if (tokens[noAt] === 'instead') dropped = digitAt(noAt + 2) ? noAt + 2 : digitAt(noAt + 1) ? noAt + 1 : -1;
+      else if (tokens[noAt] === 'not') dropped = digitAt(noAt + 1) ? noAt + 1 : -1;
+      else dropped = digitAt(noAt - 1) ? noAt - 1 : -1;
+    }
+    const kept = dropped !== -1 ? amountIn(tokens.filter((_, i) => i !== dropped)) : null;
+    // "set / change / make ... balance (to) 300", "balance should be 300".
+    const SET_EN = ['set', 'change', 'make', 'update', 'correct', 'fix'];
+    const setEn = tokens.some((t) => SET_EN.includes(t)) || tokens.some((t, i) => t === 'should' && tokens[i + 1] === 'be');
+    // "Ramesh ka baaki/udhaar 300 kar do / karo / hai / rakho": the figure right after the balance word.
+    const SET_HI = ['kar', 'karo', 'kardo', 'kijiye', 'kariye', 'hai', 'he', 'rakho', 'rakh', 'hona', 'set', 'कर', 'करो', 'कीजिए', 'है', 'रखो', 'होना'];
+    const after = tokens.slice(balWordAt + 1);
+    const figureNext = digitAt(balWordAt + 1) || (['ab', 'अब', 'to', 'is'].includes(after[0]) && digitAt(balWordAt + 2));
+    const figureEnd = figureNext ? (digitAt(balWordAt + 1) ? balWordAt + 1 : balWordAt + 2) : -1;
+    const setHi = figureEnd !== -1 && SET_HI.includes(tokens[figureEnd + 1] || '') &&
+      (BAL_WORD.includes(tokens[balWordAt]) || ['ka', 'ke', 'ki', 'का', 'के', 'की', 's'].includes(tokens[balWordAt - 1]));
+    if (kept && kept.value !== null) setTo = kept.value;
+    else if (dropped === -1 && !has(L.NEGATION) && (setEn || setHi)) setTo = amount.value;
+    if (setTo !== null) { intent = null; full = false; }
+  }
+
   // Money gate: things that make a single entry a guess.
   const conflicts = [];
   const range = amount && amount.value === null;
@@ -670,7 +710,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const goodsWord = bareCount && L.matches(L.GOODS, tokens[amount.end + 1]) ? tokens[amount.end + 1] : null;
   const goods = Boolean(intent) && ((found && found.goods) || goodsWord);
   if (perUnit || goods || (unitAt !== -1 && !(amount && amount.nearCurrency))) conflicts.push('quantity');
-  if (amount && amount.groups > 1) conflicts.push('two_amounts');
+  if (amount && amount.groups > 1 && setTo === null) conflicts.push('two_amounts');
   if (found && found.paired) conflicts.push('two_names');
 
   let value = amount && !range ? Math.round(amount.value * 100) / 100 : null;
@@ -716,6 +756,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     why,
     ...(owesStatement && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) ? { uncertain: true } : {}),
     ...(reduced && intent === INTENTS.PAYMENT ? { uncertain: true } : {}),
+    ...(setTo !== null ? { setTo } : {}),
     // Clearing a whole balance with no amount said ("Imran cleared", "udhaar chukta") always reads back first.
     ...(intent === INTENTS.PAYMENT && full && !amount ? { uncertain: true } : {}),
   };
