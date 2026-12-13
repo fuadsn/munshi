@@ -495,3 +495,51 @@ html:has(#onboarding[open]) { overflow: hidden; }
   .setup-content { flex: 0 0 auto; padding: 36px; }
   .setup-content > form, #setupBalances { margin-bottom: 32px; }
 }
+
+/* ---------- Bahi khata: red cloth cover, yellow ledger page ----------
+   From the "Munshi · web" design: udhaar in red ink, jama in indigo, gold for
+   what was just written. One look in light and dark: it is a paper book. */
+:root {
+  --bg: #f3e3b5;
+  --card: #f8e9c0;
+  --ink: #2a120c;
+  --muted: #6f5034;
+  --line: #dcc48a;
+  --brand: #b5291b;
+  --brand-ink: #f8e9c0;
+  --brand-soft: #f1d2bd;
+  --credit: #a3220f;
+  --credit-soft: #f3d4c2;
+  --paid: #1f4fa0;
+  --paid-soft: #dde3ef;
+  --amber: #7a4d00;
+  --amber-bar: #ffc93c;
+  --amber-soft: #fbe39a;
+  --shadow: 0 1px 2px rgba(60, 20, 5, 0.10), 0 6px 18px rgba(60, 20, 5, 0.10);
+  --cloth: #7e1a12;
+  --cream: #f8e9c0;
+  --serif: "Newsreader", "Tiro Devanagari Hindi", Georgia, serif;
+  color-scheme: light;
+}
+body {
+  font-family: "Anek Latin", "Anek Devanagari", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+}
+:lang(hi) { font-family: "Anek Devanagari", "Anek Latin", "Noto Sans Devanagari", sans-serif; }
+
+/* The cover: a full-width red cloth band with cream lettering. */
+.topbar {
+  background: var(--cloth); color: var(--cream);
+  box-shadow: 0 0 0 100vmax var(--cloth); clip-path: inset(0 -100vmax);
+  margin-bottom: 14px;
+}
+.brand h1 { font-family: var(--serif); font-weight: 600; font-size: 1.45rem; letter-spacing: 0.01em; }
+.brand-mark { background: var(--cream); color: var(--cloth); }
+.shop { color: #e6bfa6; }
+.lang-switch { background: transparent; border: 1.5px solid rgba(248, 233, 192, 0.55); }
+.lang-switch button { color: var(--cream); }
+.lang-switch button[aria-pressed="true"] { background: var(--cream); color: var(--cloth); }
+
+/* Ledger figures in the book's serif. */
+.mc-amount, .total, .entry-amount, .mc-name { font-family: var(--serif); }
+.total, .mc-amount { font-weight: 600; }

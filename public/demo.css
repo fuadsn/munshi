@@ -128,3 +128,12 @@ pre { margin: 0; padding: 14px 16px; background: var(--bg); border-radius: 12px;
   .tiles, .memlists, .playout { grid-template-columns: 1fr 1fr; }
   .bars li { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* Bahi khata, as in the app: yellow page, red cloth, red and indigo ink. */
+:root {
+  --bg: #f3e3b5; --card: #f8e9c0; --ink: #2a120c; --muted: #6f5034; --line: #dcc48a;
+  --brand: #b5291b; --good: #1f4fa0; --good-soft: #dde3ef; --bad: #a3220f; --bad-soft: #f3d4c2;
+  --speech: #b8a27a;
+}
+body { font-family: "Anek Latin", "Anek Devanagari", system-ui, sans-serif; border-top: 10px solid #7e1a12; }
+h1, h2 { font-family: "Newsreader", "Tiro Devanagari Hindi", Georgia, serif; font-weight: 600; color: #7e1a12; }
