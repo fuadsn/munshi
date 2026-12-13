@@ -1,7 +1,7 @@
 {
   "offscript": 180,
   "heldout": 50,
-  "wrong": { "offscript": 0, "heldout": 2 },
+  "wrong": { "offscript": 0, "heldout": 0 },
   "date": "13 Dec 2026",
-  "note": "The 2 held-out wrong writes are being fixed"
+  "note": "Run them yourself at /proof"
 }

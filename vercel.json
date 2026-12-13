@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "node scripts/fetch-model.js",
+  "buildCommand": "node scripts/fetch-model.js && node scripts/build-proof.js",
   "outputDirectory": "public",
   "cleanUrls": true,
   "regions": ["bom1"]

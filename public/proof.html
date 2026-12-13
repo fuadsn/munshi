@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d5a44">
+  <title>Live test bench · Munshi</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/proof/proof.css">
+  <script defer src="/i18n.js"></script>
+  <script defer src="/core.js"></script>
+  <script defer src="/proof/bench.js"></script>
+  <script defer src="/proof/proof.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="brand"><img src="/icon.svg" alt="" width="36" height="36">Munshi</a>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button lang="hi" aria-pressed="false">हिंदी</button>
+      <button lang="en" aria-pressed="true">English</button>
+    </div>
+  </header>
+  <main>
+    <section class="card" id="headline" aria-labelledby="title">
+      <div class="run">
+        <div>
+          <h1 id="title" data-label="title">Live test bench</h1>
+          <p class="time">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span id="status" role="status">Loading sentences…</span>
+          </p>
+        </div>
+        <button id="again" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v6h6M3.3 11a9 9 0 1 1 1.4 6"/></svg>
+          <span data-label="again">Run again</span>
+        </button>
+      </div>
+      <div id="track" aria-hidden="true"><div></div></div>
+      <dl>
+        <div><dt data-label="allCount">Sentences</dt><dd id="total">–</dd></div>
+        <div><dt data-label="right">Written right</dt><dd id="right">–</dd></div>
+        <div><dt data-label="questions">Asked instead of guessing</dt><dd id="questions">–</dd></div>
+        <div><dt data-label="wrong">Wrong entries</dt><dd id="wrong">–</dd></div>
+      </dl>
+      <button id="review" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg>
+        <span id="issues"></span>
+        <span id="reviewLabel"></span>
+      </button>
+      <p id="error" role="alert" hidden></p>
+      <noscript>JavaScript is required to run Munshi in this browser.</noscript>
+    </section>
+
+    <div class="notes">
+      <p><span data-label="scope">Typed sentences through the same engine the app uses. Speech recognition is measured separately on</span> <a href="/demo">/demo</a><span data-label="end">.</span></p>
+      <p id="source"></p>
+    </div>
+
+    <section class="card results" aria-label="Results">
+      <div class="filters" role="group" aria-label="Filter results">
+        <button data-filter="all" aria-pressed="true"><span data-label="all">All</span> <small></small></button>
+        <button data-filter="wrote" aria-pressed="false"><span data-label="wrote">Wrote</span> <small></small></button>
+        <button data-filter="asked" aria-pressed="false"><span data-label="asked">Asked</span> <small></small></button>
+        <button data-filter="answered" aria-pressed="false"><span data-label="answered">Answered</span> <small></small></button>
+      </div>
+      <div id="rows"></div>
+      <p id="empty" data-label="empty" hidden>No matching sentences.</p>
+    </section>
+  </main>
+  <template id="row">
+    <details>
+      <summary>
+        <span class="mark" role="img"></span>
+        <span class="sentence"></span>
+        <span class="outcome"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <div class="detail">
+        <p class="expected"></p>
+        <p class="engine-reply"></p>
+        <p class="meta"></p>
+      </div>
+    </details>
+  </template>
+</body>
+</html>
