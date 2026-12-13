@@ -69,6 +69,8 @@ ${m.source}
   (typeof window !== 'undefined' ? window : globalThis).MunshiCore = {
     version: ${JSON.stringify(version)},
     parse: function (text, opts) { return parser.parseUtterance(text, opts); },
+    // The word lists, so the app can tell when a sentence has closed ("udhaar", "jama").
+    lexicon: req('lexicon'),
     // Runs one sentence on a ledger rebuilt from its saved data. The result
     // also carries \`ledger\` (the snapshot), like the server's /api/utterance.
     handle: function (input, ledgerData) {

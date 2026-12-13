@@ -30,6 +30,7 @@ const KEYWORD_CLASSES = [
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
   L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE, L.PER,
+  L.FUTURE_TIME, L.AND, L.GOODS,
 ];
 
 // For `why`: the words that can decide each intent, strongest first.
@@ -144,10 +145,21 @@ function findName(tokens, amount) {
   // and "of" are the weakest markers ("65 rupees for soap on Imran's account"),
   // and a run named as an account is the strongest.
   const weak = (r) => roleOf(r) === 'possessive' && !L.matches(M.possessiveAfter, tokens[r.end + 1]);
+  // "Suresh ko chaar sabun udhaar", "4 soaps": a count not marked as money
+  // (no rupees, sau, hazaar or "ka") right before a word nobody knows counts
+  // goods, also before ka/ki/ke ("3 Parle ke biscuit"); before ko/ne/se it is
+  // a person. Such a word is a name only when nothing else can be.
+  const counted = amount && !amount.nearCurrency && !amount.sawMultiplier;
+  const afterCount = (r) => counted && r.start === amount.end + 1 &&
+    !['recipient', 'agent', 'source'].includes(roleOf(r));
   let run = runs.find((r) => L.matches(M.accountAfter, tokens[r.end + 1])) ||
-    runs.find((r) => roleOf(r) && !weak(r)) || runs.find((r) => roleOf(r)) || runs[0];
+    runs.find((r) => roleOf(r) && !weak(r) && !afterCount(r)) ||
+    runs.find((r) => roleOf(r) && !weak(r)) || runs.find((r) => roleOf(r)) ||
+    runs.find((r) => !afterCount(r)) || runs[0];
   let role = roleOf(run);
   const chosen = run;
+  const goodsRun = runs.find((r) => r !== chosen && afterCount(r));
+  const goods = goodsRun ? tokens.slice(goodsRun.start, goodsRun.end + 1).join(' ') : null;
   // "Ramesh aur Suresh ko 100": two people, so whose account is unclear.
   const paired = runs.some((r) => r !== chosen && (andBetween(r, chosen) || andBetween(chosen, r)));
   // Words nobody knows that are not the name ("Ramesh ko 200 karza"): the
@@ -176,36 +188,66 @@ function findName(tokens, amount) {
   const display = words
     .map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w))
     .join(' ');
-  return { name: display, start: run.start, end: run.end, role, paired, unknown };
+  return { name: display, start: run.start, end: run.end, role, paired, unknown, goods };
 }
 
 /**
  * Is the sentence about money that is still to come?
  *   "Ramesh has to give me 100 rupees", "Ramesh will pay tomorrow",
  *   "रमेश ने 100 रुपये देने हैं", "रमेश से 100 रुपये लेने हैं", "रमेश कल देगा"
- * Returns null, or which way the verb points: 'give' or 'receive'.
+ * Keep the position of the future verb so a completed transaction can be
+ * separated from the promise to repay it.
  */
 function moneyStillToCome(tokens) {
   const has = (cls) => tokens.some((t) => L.matches(cls, t));
-  if (has(L.PAID_ALREADY)) return null;   // "Ramesh paid 100 and will pay the rest later"
-
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    const followedByAux = L.matches(L.HINDI_AUX, tokens[i + 1]) || L.matches(L.HINDI_AUX, tokens[i + 2]);
-    if (L.matches(L.HINDI_TO_RECEIVE, t) && followedByAux) return 'receive';
-    if (L.matches(L.HINDI_WILL_RECEIVE, t)) return 'receive';
+  for (const [at, t] of tokens.entries()) {
+    if (L.matches(L.HINDI_WILL_RECEIVE, t)) return { at, direction: 'receive', future: true };
+    if (L.matches(L.HINDI_WILL_GIVE, t) || (L.matches(L.GIVE, t) && L.matches(L.WILL_GO, tokens[at + 1]))) {
+      return { at, direction: 'give', future: true };
+    }
     // "likh dena" is a request; "dene hain" is an obligation.
-    if (L.matches(L.HINDI_TO_GIVE, t) && followedByAux) return 'give';
-    if (L.matches(L.HINDI_WILL_GIVE, t)) return 'give';
-    if (L.matches(L.GIVE, t) && L.matches(L.WILL_GO, tokens[i + 1])) return 'give'; // "de jayega"
+    if (L.matches(L.HINDI_AUX, tokens[at + 1]) || L.matches(L.HINDI_AUX, tokens[at + 2])) {
+      if (L.matches(L.HINDI_TO_RECEIVE, t)) return { at, direction: 'receive' };
+      if (L.matches(L.HINDI_TO_GIVE, t)) return { at, direction: 'give' };
+    }
+    if (L.matches(L.LATER_WORD, t) || (L.matches(L.LATER_BEFORE_TO, t) && tokens[at + 1] === 'to')) {
+      const receive = has(L.RECEIVE) || has(L.TAKE);
+      if (receive || tokens.some(isEntryWord) || has(L.PAY_UNFINISHED)) {
+        return { at, direction: receive ? 'receive' : 'give', future: L.matches(L.LATER_WORD, t) || t === 'going' };
+      }
+    }
   }
 
-  const english = tokens.some((t, i) =>
-    L.matches(L.LATER_WORD, t) || (L.matches(L.LATER_BEFORE_TO, t) && tokens[i + 1] === 'to'));
-  if (!english) return null;
-  if (has(L.RECEIVE) || has(L.TAKE)) return 'receive';
-  if (has(L.PAY_STRONG) || has(L.GIVE)) return 'give';
+  // "Imran pays 200 on Friday", "Ramesh agle hafte 500 de dena".
+  if (has(L.FUTURE_TIME) && has(L.PAY_UNFINISHED) &&
+      !has(L.GIVE_DONE) && !has(L.DONE_AFTER_STEM) && !has(L.DONE_WORD)) {
+    return { at: tokens.findIndex(t => L.matches(L.PAY_UNFINISHED, t)), direction: 'give', future: true };
+  }
   return null;
+}
+
+// "took 300 and will pay" / "300 liya kal jama karega": only the words
+// through the completed transaction decide which way that money moved.
+// "paid yesterday and will pay 300" has no completed verb for this amount.
+function completedThrough(tokens, amount, at) {
+  if (!amount || amount.end >= at || amount.groups !== 1) return -1;
+  for (let i = amount.end + 1; i < at; i++) {
+    const t = tokens[i], prev = tokens[i - 1];
+    if (L.matches(L.AND, t) || ['but', 'lekin', 'लेकिन'].includes(t)) break;
+    // "bol diya" (said) and "bata diya" (told) do not move money.
+    if (['bol', 'keh', 'kah', 'bata', 'बोल', 'कह', 'बता'].includes(prev)) continue;
+    if (L.matches(L.TOOK_ALREADY, t) || L.matches(L.PAID_ALREADY, t) ||
+        (L.matches(L.WENT, t) && (L.matches(L.TAKE, prev) || L.matches(L.GIVE, prev))) ||
+        (L.matches(L.DONE_WORD, t) && L.matches(L.PAY_STRONG, prev))) return i;
+  }
+  // English puts the completed verb before its object, e.g. "paid me ₹100".
+  for (let i = amount.start - 1; i >= 0; i--) {
+    const t = tokens[i];
+    if (L.matches(L.CURRENCY, t) || ['me', 'us', 'back', 'for', 'worth', 'of', 'on', 'credit'].includes(t)) continue;
+    if (L.matches(L.ENGLISH_DONE, t)) return amount.end;
+    break;
+  }
+  return -1;
 }
 
 const amountIn = (tokens, opts = {}) => extractAmount(tokens, {
@@ -300,7 +342,11 @@ function parseTokens(tokens, opts, endsAsQuestion) {
 
   // Money that is still to come ("has to give", "will pay", "देने हैं") is a
   // debt. It must never be written down as money received.
-  const later = has(L.CREDIT_STRONG) ? null : moneyStillToCome(tokens);
+  const timing = moneyStillToCome(tokens);
+  const through = timing ? completedThrough(tokens, amount, timing.at) : -1;
+  const entryWords = through < 0 ? tokens : tokens.slice(0, through + 1);
+  const hasEntry = (cls) => entryWords.some(t => L.matches(cls, t));
+  const later = timing && through < 0 ? timing.direction : null;
   const speakerAt = indexOf(L.FIRST_PERSON);
   const speakerFirst = speakerAt !== -1 && found && speakerAt < found.start;
   const fromSpeaker = tokens.some((t, i) =>
@@ -339,28 +385,28 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     else if (has(L.PAY_STRONG)) intent = INTENTS.PAYMENT;
     else if (has(L.CREDIT_STRONG)) intent = INTENTS.CREDIT;
   } else if (later) {
-    // If it is the shopkeeper who owes ("I have to give Ramesh 100"), do not
-    // guess: intent stays empty and the app asks.
-    intent = customerOwes ? INTENTS.CREDIT : null;
-  } else if (has(L.PAY_STRONG) || cameIn) {
+    // A future transfer only looks up the account. An unclear obligation
+    // ("I have to give Ramesh 100") still asks who owes whom.
+    intent = customerOwes ? INTENTS.CREDIT : timing.future ? INTENTS.BALANCE : null;
+  } else if (hasEntry(L.PAY_STRONG) || cameIn) {
     intent = INTENTS.PAYMENT;
-  } else if (has(L.CREDIT_STRONG)) {
+  } else if (hasEntry(L.CREDIT_STRONG)) {
     intent = INTENTS.CREDIT;
-  } else if (has(L.TAKE)) {
+  } else if (hasEntry(L.TAKE)) {
     // "Ramesh took 200 of goods" is credit, "took 100 from Ramesh" is a payment.
     intent = role === 'source' ? INTENTS.PAYMENT : INTENTS.CREDIT;
-  } else if (has(L.GIVE)) {
+  } else if (hasEntry(L.GIVE)) {
     // "Ramesh ko 200 diye" (gave to Ramesh) is credit,
     // "Ramesh ne 200 diye" / "Ramesh gave 200" is a payment.
     // Only a finished "gave" counts as a payment; a bare "give" or "de" does not.
     const verbAt = indexOf(L.GIVE);
     const nameBeforeVerb = found && found.end < verbAt;
-    const done = has(L.GIVE_DONE) || tokens.some((t, i) => L.matches(L.GIVE, t) && L.matches(L.DONE_AFTER_STEM, tokens[i + 1]));
+    const done = hasEntry(L.GIVE_DONE) || entryWords.some((t, i) => L.matches(L.GIVE, t) && L.matches(L.DONE_AFTER_STEM, tokens[i + 1]));
     if (role === 'recipient') intent = INTENTS.CREDIT;
     else if (!done) intent = null;
     else if (role === 'agent' || role === 'source' || nameBeforeVerb) intent = INTENTS.PAYMENT;
     else intent = INTENTS.CREDIT;
-  } else if (has(L.CREDIT_WEAK) || has(L.BALANCE)) {
+  } else if (hasEntry(L.CREDIT_WEAK) || hasEntry(L.BALANCE)) {
     intent = INTENTS.CREDIT;
   }
 
@@ -380,6 +426,8 @@ function parseTokens(tokens, opts, endsAsQuestion) {
 
   // Money gate: things that make a single entry a guess.
   const conflicts = [];
+  const range = amount && amount.value === null;
+  if (range) conflicts.push('ambiguous_amount');
   const unitAt = tokens.findIndex((t, i) => i > 0 && L.matches(L.UNIT, t) &&
     (isDigits(tokens[i - 1]) || isNumberWord(tokens[i - 1])));
   // "2 kilo 80 rupaye kilo ke hisaab se", "35 rupees each", "55 rupaye kilo ke
@@ -387,27 +435,35 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   // quantity x price; with no quantity it is asked for. Never written as is.
   const rest = amount ? tokens.slice(amount.end + 1) : [];
   const counted = (t) => Boolean(t) && (isDigits(t) || isNumberWord(t));
-  const perUnit = Boolean(amount) && rest.some((t, k) => L.matches(L.PER, t) ||
+  const perUnit = Boolean(amount) && !range && rest.some((t, k) => L.matches(L.PER, t) ||
     (L.matches(L.UNIT, t) && !counted(rest[k - 1])) ||
     ((t === 'ek' || t === 'एक') && (rest[k + 1] === 'ka' || rest[k + 1] === 'का')) ||
     (['hisaab', 'hisab', 'हिसाब'].includes(t) && (rest[k + 1] === 'se' || rest[k + 1] === 'से')));
-  if (perUnit || (unitAt !== -1 && !(amount && amount.nearCurrency))) conflicts.push('quantity');
+  // Only beside a money word: in "Ramesh ko 200 karza" the unknown word may
+  // be the shop's own word for credit (spec 4), so it is asked and learned.
+  const bareCount = amount && !amount.nearCurrency && !amount.sawMultiplier;
+  const goodsWord = bareCount && L.matches(L.GOODS, tokens[amount.end + 1]) ? tokens[amount.end + 1] : null;
+  const goods = Boolean(intent) && ((found && found.goods) || goodsWord);
+  if (perUnit || goods || (unitAt !== -1 && !(amount && amount.nearCurrency))) conflicts.push('quantity');
   if (amount && amount.groups > 1) conflicts.push('two_amounts');
   if (found && found.paired) conflicts.push('two_names');
 
-  let value = amount ? Math.round(amount.value * 100) / 100 : null;
+  let value = amount && !range ? Math.round(amount.value * 100) / 100 : null;
   const quantity = perUnit && unitAt !== -1 && unitAt < amount.start && isDigits(tokens[unitAt - 1])
     ? Number(tokens[unitAt - 1]) : null;
   const unitPrice = value;
   if (quantity) value = Math.round(quantity * unitPrice * 100) / 100;
-  else if (perUnit) value = null; // a price with no quantity: the total is unknown, so ask
+  else if (perUnit || goods) value = null; // a unit price or a count: the total is unknown, so ask
   const why = [];
   if (intent) {
-    const word = (DECIDERS[intent] || []).map((cls) => tokens.find((t) => L.matches(cls, t))).find(Boolean);
+    const word = (DECIDERS[intent] || []).map((cls) => entryWords.find((t) => L.matches(cls, t))).find(Boolean);
     why.push(word ? `'${word}' → ${INTENT_LABEL[intent]}` : `→ ${INTENT_LABEL[intent]}`);
   }
   if (name) why.push(`'${name}' → name`);
-  if (amount) why.push(`'${tokens.slice(amount.start, amount.end + 1).join(' ')}' → ${perUnit ? unitPrice : value}`);
+  const spoken = amount ? tokens.slice(amount.start, amount.end + 1).join(' ') : '';
+  if (range) why.push(`'${spoken}' → unclear amount`);
+  else if (goods && !quantity) why.push(`'${spoken} ${goods}' → a count of goods, not money → asked`);
+  else if (amount) why.push(`'${spoken}' → ${perUnit ? unitPrice : value}`);
   if (quantity) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' × ${unitPrice} → ${value}, read back`);
   else if (perUnit) why.push(`${unitPrice} is a price per unit; total not said → asked`);
   else if (unitAt !== -1) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' → quantity, not money`);
@@ -420,10 +476,8 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     amount: value,
     full,
     negated: has(L.NEGATION),
-    // "kal Ramesh 200 dega": a promise to pay, read as a debt but checked
-    // before writing, because nothing was taken today.
-    promise: intent === INTENTS.CREDIT && later === 'give' && !has(L.TAKE) && !has(L.CREDIT_WEAK) &&
-      (has(L.HINDI_WILL_GIVE) || has(L.LATER_WORD) || has(L.WILL_GO) || has(L.PROMISE)),
+    // The frame describes a debt. The engine only reads the account.
+    promise: Boolean(later) && (!intent || intent === INTENTS.CREDIT),
     isQuestion,
     asksTotal: has(L.TOTAL),
     newAccount: has(L.NEW_ACCOUNT),
@@ -431,7 +485,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     no: has(L.NO),
     reverse: has(L.REVERSE),
     tokens,
-    unknown: found ? found.unknown : [],
+    unknown: found ? found.unknown.filter((t) => !goods || !goods.split(' ').includes(t)) : [],
     conflicts,
     why,
   };

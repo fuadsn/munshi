@@ -1,5 +1,5 @@
 /* The big entry card: the entry forms as you speak, then it is written.
- * window.MunshiCard = { render(container, model), tick(), clear(container) }
+ * window.MunshiCard = { render(container, model), tick(), chime(kind), clear(container) }
  * model = { state ('listening' | 'forming' | 'provisional' | 'final' | 'asking' | 'answer' | 'remind' | 'error'), name, amount, type, why, timingMs, learned, question, live, graceMs?, reminder? }
  * The undo button is <button data-action="undo">; app.js listens for it on the container. */
 (function () {
@@ -162,5 +162,26 @@
     } catch (_) { /* the entry is written either way */ }
   }
 
-  window.MunshiCard = { render, tick, clear };
+  // Earcons. 'open': one soft low note, about 80 ms, as the mic opens. Kept
+  // quiet so the mic it announces does not hear it as speech.
+  function chime(kind) {
+    if (kind !== 'open') return;
+    try {
+      const ac = audio();
+      if (!ac) return;
+      const t = ac.currentTime + 0.01;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.07, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      osc.connect(gain).connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    } catch (_) { /* silence is fine */ }
+  }
+
+  window.MunshiCard = { render, tick, chime, clear };
 })();

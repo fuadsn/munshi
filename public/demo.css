@@ -50,6 +50,8 @@ section {
 
 /* Scoreboard */
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.tile.bench { max-width: 560px; margin-bottom: 18px; }
+.tile .label small { font-weight: 400; }
 .tile { display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; border-radius: 14px; background: var(--bg); border: 2px solid transparent; }
 .tile[data-good="true"] { background: var(--good-soft); border-color: var(--good); }
 .tile[data-good="false"] { background: var(--bad-soft); border-color: var(--bad); }

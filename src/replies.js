@@ -59,6 +59,12 @@ const TEMPLATES = {
     whichOne: ({ name, options }) => `कौन से ${name}? ${options.join(' या ')}?`,
     confirmEntry: ({ name, amount, intent }) =>
       `${name}, ${money(amount)} रुपये ${intent === 'PAYMENT' ? 'जमा' : 'उधार'}, सही है? हां या नहीं बोलिए।`,
+    confirmHearing: ({ name, amount, intent, newAccount, amendId }) => {
+      const entry = `${name}, ₹${money(amount)} ${intent === 'PAYMENT' ? 'जमा' : 'उधार'}`;
+      if (amendId) return `पिछली एंट्री बदलकर ${entry} लिखूँ?`;
+      if (newAccount) return `${name} का नया खाता खोलकर ₹${money(amount)} उधार लिखूँ?`;
+      return `${entry} — सही है?`;
+    },
     askType: ({ name, amount }) => `${name}, ${money(amount)} रुपये। उधार या जमा?`,
     badAmount: () => 'यह रकम सही नहीं लग रही। रकम दोबारा बोलिए।',
     negated: () => 'मैंने कुछ नहीं लिखा। जो हुआ वह बोलिए, जैसे: रमेश ने 100 रुपये दिए।',
@@ -102,6 +108,13 @@ const TEMPLATES = {
     whichOne: ({ name, options }) => `Which ${name}: ${options.join(' or ')}?`,
     confirmEntry: ({ name, amount, intent }) =>
       `${name}, ${money(amount)} rupees ${intent === 'PAYMENT' ? 'payment' : 'credit'}. Is that right? Say yes or no.`,
+    confirmHearing: ({ name, amount, intent, newAccount, amendId }) => {
+      const sum = `₹${money(amount)}`;
+      const paid = intent === 'PAYMENT';
+      if (amendId) return `Change the last entry for ${name} to a ${sum} ${paid ? 'payment' : 'credit'}?`;
+      if (newAccount) return `Open a new account for ${name} with ${sum} credit?`;
+      return paid ? `${name} paid ${sum} — right?` : `${sum} credit for ${name} — right?`;
+    },
     askType: ({ name, amount }) => `${name}, ${money(amount)} rupees. Is that credit or a payment?`,
     badAmount: () => 'That amount does not look right. Please say the amount again.',
     negated: () => 'I did not write anything. Tell me what did happen, for example: Ramesh paid 100 rupees.',

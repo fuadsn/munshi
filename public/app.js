@@ -23,6 +23,8 @@
   function chooseSpeech() {
     let want = null;
     try { want = new URLSearchParams(window.location.search).get('speech'); } catch (_) { /* old browser */ }
+    const ear = window.MunshiOfflineEar;
+    if (ear && (want === 'offline' || (navigator.onLine === false && ear.status() === 'ready'))) return 'offline';
     if (want === 'server' && state.serverSpeech) return 'server';
     if (want === 'browser' && SpeechRecognition) return 'browser';
     if (SpeechRecognition && !isBrave && !isIOS && !isSafari) return 'browser';
@@ -133,7 +135,13 @@
     renderMic();
   }
 
+  let micWasOn = false;
   function renderMic() {
+    // A soft beep as the mic opens, unless replies are muted.
+    if (state.listening && !micWasOn && state.speakOn) {
+      try { if (window.MunshiCard && window.MunshiCard.chime) window.MunshiCard.chime('open'); } catch (_) { /* no sound is fine */ }
+    }
+    micWasOn = state.listening;
     el.mic.classList.toggle('is-listening', state.listening);
     el.mic.classList.toggle('is-busy', state.busy);
     el.mic.setAttribute('aria-pressed', String(state.listening));
@@ -258,30 +266,42 @@
   const core = () => window.MunshiCore || null;
   const useLocal = () => Boolean(core()) && state.storage === 'browser';
 
-  // Run the engine here and keep its ledger. Throws if core.js fails, before anything is kept.
-  function runLocal(input) {
+  // Run the engine here on `store`, keeping nothing. Throws if core.js fails.
+  function engineHere(input, store) {
     // The shop's name signs a payment reminder; its UPI ID adds a pay link.
     const out = core().handle({
       lang: state.lang, pending: state.pending, shopName: el.shopName.textContent, ...shopInput(), ...input,
-    }, state.store);
-    const result = out.result; // carries `ledger` (the snapshot), like /api/utterance
-    if (!result || !result.ledger || !out.ledgerData) throw new Error('core.js returned no ledger');
+    }, store);
+    // out.result carries `ledger` (the snapshot), like /api/utterance
+    if (!out.result || !out.result.ledger || !out.ledgerData) throw new Error('core.js returned no ledger');
+    return out;
+  }
+
+  // Keep what it wrote. Saving it to this browser (persist) comes after the card.
+  function keepHere(out) {
     state.rev += 1;
     state.store = out.ledgerData;
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(out.ledgerData)); } catch (_) { /* private mode: kept in memory */ }
-    return result;
+    return out.result;
+  }
+
+  const runLocal = (input) => keepHere(engineHere(input, state.store));
+
+  function persist() {
+    if (state.storage !== 'browser') return;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state.store)); } catch (_) { /* private mode: kept in memory */ }
   }
 
   /** One sentence to a result: here when possible, else on the server. */
-  async function understand(text, alternatives) {
+  async function understand(text, alternatives, uncertain) {
+    const doubt = uncertain ? { uncertain: true } : {};
     if (useLocal()) {
       try {
-        return runLocal({ text, alternatives });
+        return runLocal({ text, alternatives, ...doubt });
       } catch (err) {
         console.warn('[munshi] local engine failed, asking the server', err);
       }
     }
-    return api('/api/utterance', { text, alternatives, lang: state.lang, pending: state.pending });
+    return api('/api/utterance', { text, alternatives, lang: state.lang, pending: state.pending, ...doubt });
   }
 
   async function loadLedger() {
@@ -350,9 +370,11 @@
   // Everything an entry needs, and nothing that makes it doubtful. The amount
   // must not be the last thing said: "Ramesh took 2" may still become 200,
   // "paid one hundred" may still go on to "and fifty".
+  // "Ramesh ne poora hisaab chuka diya" names no amount: the whole balance is meant.
   function isCompleteEntry(f, text) {
-    if (!(f && ENTRY_TYPES[f.intent] && f.name && f.amount && !f.negated && !f.isQuestion
+    if (!(f && ENTRY_TYPES[f.intent] && f.name && (f.amount || f.full) && !f.negated && !f.isQuestion
       && !(Array.isArray(f.conflicts) && f.conflicts.length))) return false;
+    if (!f.amount) return true;
     const shorter = parsePartial(text.split(/\s+/).slice(0, -1).join(' '));
     return Boolean(shorter) && shorter.amount === f.amount;
   }
@@ -432,6 +454,7 @@
     for (let i = list.length - 1; i >= 0; i--) {
       if (['credit', 'payment', 'corrected'].includes(list[i].action)) {
         list[i].firstTimeRight = false;
+        list[i].wrong = true; // /demo counts these: wrong entries that were saved
         writeTimings(list);
         return;
       }
@@ -454,7 +477,9 @@
       heardToWrittenMs: s.written !== null && from !== null ? s.written - from : null,
       understandMs: s.understood !== null && s.speechEnd !== null ? s.understood - s.speechEnd : null,
       corrected,
-      firstTimeRight: !NOT_RIGHT.includes(result.action),
+      // Later words in the same sentence changed what was written first.
+      revised: Boolean(turn.revised),
+      firstTimeRight: !turn.revised && !NOT_RIGHT.includes(result.action),
     });
     writeTimings(list);
   }
@@ -462,6 +487,9 @@
   /** @param {object} [turn] the timing record of a spoken sentence */
   async function submitUtterance(text, alternatives, source, turn) {
     const clean = (text || '').trim();
+    // Set by the offline ear for the sentence it just heard (see isUnsure).
+    const uncertain = owner.uncertain && (source === 'voice' || source === 'handsfree');
+    owner.uncertain = false;
     if (!clean || state.busy) return;
     state.busy = true;
     state.lastSource = source;
@@ -469,7 +497,7 @@
     showExchange(clean, '', false);
     renderMic();
     try {
-      const result = await understand(clean, alternatives);
+      const result = await understand(clean, alternatives, uncertain);
       if (turn) turn.stages.understood = now();
       applyResult(result, source, turn);
     } catch (_) {
@@ -482,17 +510,37 @@
   }
 
   function applyResult(result, source, turn) {
-    // The ledger is already saved by now (here or on the server): tick at once.
-    // Only a real write gets a "written" time; answers and questions would skew the scoreboard.
+    showResult(result, turn, source);
+    settleUi(result);
+    answer(result, source, turn);
+  }
+
+  // The entry is in the ledger (here or on the server): stamp it, show the card.
+  // Nothing slow goes before this. Only a real write gets a "written" time;
+  // answers and questions would skew the scoreboard.
+  function showResult(result, turn, source) {
     const wrote = wroteEntry(result);
     if (turn && wrote) turn.stages.written = now();
-    if (wrote) { tick(); state.lastWriteTimed = Boolean(turn); }
+    if (wrote) state.lastWriteTimed = Boolean(turn);
+    if (CORRECTIONS.includes(result.action)) forgetVoice();
+    if (wrote) learnVoice(source === 'typed' || source === 'chip' ? null : owner.heard);
+    owner.heard = null;
     state.pending = result.pending;
     state.focus = result.focus;
     state.ledger = { ...state.ledger, ...result.ledger };
+    showResultCard(result, turn);
+  }
+
+  // After the card: the tick, the ledger on screen, the copy saved in this browser.
+  function settleUi(result, sound = true) {
+    if (sound && wroteEntry(result)) tick();
     showExchange(result.heard, result.reply, false);
     renderLedger();
-    showResultCard(result, turn);
+    persist();
+  }
+
+  // When the sentence is over: say it, and log its timings for /demo.
+  function answer(result, source, turn) {
     // When the app asked a question, open the mic again for the answer,
     // but only if the person was already talking to it.
     const followUp = result.pending && source === 'voice' ? () => useMic() : null;
@@ -542,10 +590,254 @@
     }
   }
 
+  // ---------- how loud the owner is at the counter ----------
+  // NOT speaker recognition: it only learns how loud the owner usually is, from
+  // each spoken sentence that was written and not undone (a running median in
+  // localStorage['munshi.voice']). Once it knows, a sentence spoken far more
+  // quietly (someone across the shop, a customer behind the queue) is ignored and
+  // never writes money. Only where we own the audio: the server recording and the
+  // offline ear. Chrome's own recogniser gives us no audio to measure.
+
+  const VOICE_KEY = 'munshi.voice';
+  const EARCON_MS = 150;         // the mic-open beep: never measured as the owner's voice
+  const FAR_VOICE_RATIO = 0.35;  // quieter than this share of the owner's usual level: someone else, further away
+  const VOICE_LEARN_AFTER = 3;   // accepted sentences before the check starts
+  const VOICE_KEEP = 21;         // the median is over the last this many
+  const owner = { levels: [], heard: null, learned: false, uncertain: false };
+  try { owner.levels = (JSON.parse(localStorage.getItem(VOICE_KEY) || '{}') || {}).levels || []; } catch (_) { owner.levels = []; }
+
+  const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+
+  function saveVoice() {
+    try { localStorage.setItem(VOICE_KEY, JSON.stringify({ levels: owner.levels, median: median(owner.levels) })); } catch (_) { /* private mode */ }
+  }
+
+  /** True when this sentence's level is far below the owner's. Unknown level or too few sentences: false. */
+  function isFarVoice(level) {
+    return typeof level === 'number' && level > 0 && owner.levels.length >= VOICE_LEARN_AFTER
+      && level < median(owner.levels) * FAR_VOICE_RATIO;
+  }
+
+  // A sentence was written: if it was spoken where we could measure it, its level is the owner's.
+  function learnVoice(level) {
+    owner.learned = level > 0;
+    if (!owner.learned) return;
+    owner.levels = owner.levels.concat(level).slice(-VOICE_KEEP);
+    saveVoice();
+  }
+
+  // The last written sentence was undone or corrected: it does not count.
+  function forgetVoice() {
+    if (!owner.learned) return;
+    owner.learned = false;
+    owner.levels = owner.levels.slice(0, -1);
+    saveVoice();
+  }
+
+  // The offline ear was not sure of the words (the money above all): the engine
+  // reads a money write back as a yes/no question instead of writing it.
+  const SURE_CONFIDENCE = 0.85;
+  const isUnsure = (confidence) => typeof confidence === 'number' && confidence < SURE_CONFIDENCE;
+
+  function ignoreFarVoice() {
+    clearCard();
+    showNotice(t('farVoice'));
+  }
+
   // ---------- speech in ----------
 
-  const COMMIT_AFTER_MS = 250;    // a complete entry unchanged this long is the end of the sentence
+  const SETTLE_MS = 120;          // a complete entry with no closing word waits this long
+  const COMMIT_AFTER_MS = 250;    // a question or an answer unchanged this long is the end of the sentence
   const GIVE_UP_AFTER_MS = 2500;  // no new words this long: take what was heard
+
+  // "Ramesh ko 200 udhaar", "Suresh ne 100 de diye", "likh do": the last word
+  // closes a credit or payment sentence. A bare "de" or "give" does not (the
+  // parser reads those as unfinished), and "do" alone is also "two".
+  const AFTER_CLOSING = new Set(['do', 'दो', 'dijiye', 'दीजिए']);
+  const BEFORE_DO = new Set(['kar', 'कर', 'de', 'दे']);
+  function endsClosed(frame) {
+    const L = core() && core().lexicon;
+    const tokens = (frame && frame.tokens) || [];
+    if (!L || !tokens.length) return false;
+    const closing = (w) => [L.CREDIT_STRONG, L.PAY_STRONG, L.GIVE_DONE, L.CREDIT_WEAK].some((cls) => L.matches(cls, w));
+    const last = tokens[tokens.length - 1];
+    const before = tokens[tokens.length - 2];
+    return closing(last) || (AFTER_CLOSING.has(last) && Boolean(before) && (closing(before) || BEFORE_DO.has(before)));
+  }
+
+  const sameResult = (a, b) => a.action === b.action && a.reply === b.reply;
+
+  // A balance answer from a partial needs a question in it ("kitna", "kya",
+  // "how much", "?", "... baaki hai"), and no "ne"/"ko" still waiting for its
+  // verb: "Ramesh ne poora hisaab ..." goes on to "chuka diya".
+  function asksBalance(frame, words) {
+    const L = core() && core().lexicon;
+    const tokens = (frame && frame.tokens) || [];
+    if (!L || !tokens.length) return false;
+    if (tokens.some((w) => L.matches(L.MARKERS.agentAfter, w) || L.matches(L.MARKERS.recipientAfter, w))) return false;
+    const last = tokens[tokens.length - 1];
+    const before = tokens[tokens.length - 2];
+    return /[?？]\s*$/.test(words) || tokens.some((w) => L.matches(L.QUESTION, w))
+      || (L.matches(L.BALANCE, before) && ['hai', 'hain', 'है', 'हैं'].includes(last));
+  }
+
+  // "Anil" with Anil Kumar and Anil Sharma in the book: wait for the next word.
+  function sharedName(frame) {
+    const said = String((frame && frame.name) || '').toLowerCase();
+    if (!said || !state.ledger) return false;
+    return state.ledger.customers.filter((c) => {
+      const name = c.name.toLowerCase();
+      return name === said || name.startsWith(`${said} `);
+    }).length > 1;
+  }
+
+  /**
+   * One spoken sentence, from either ear (the browser's recogniser or the
+   * offline one). Both feed it the same way:
+   *   const s = hearSentence('browser', stopEar);
+   *   s.partial(text, isFinal, alternatives)  every partial, and the final words
+   *   s.end(failed)                           the ear has stopped; true if anything was handled
+   *   stopEar(true) drops what the ear still holds, stopEar(false) lets it deliver its final words.
+   *
+   * When it writes (only with the engine here, see useLocal): a complete entry
+   * whose last word closes the sentence at once, any other complete entry
+   * after SETTLE_MS, never while the amount is the last word. Only a write is
+   * fast: a question or an answer waits as before.
+   *
+   * After the write the ear stays open until it ends or the grace window does.
+   * Later words ("... nahi diya", "... nahi nahi 300", "... aur Suresh ko 100")
+   * are handled together with the whole sentence, once, on the ledger as it was
+   * before the write, so the end state is what the whole sentence means. If the
+   * engine is unsure of the whole, its question replaces the entry. Nothing is
+   * said aloud until the ear has stopped: its own reply would come back as words.
+   */
+  function hearSentence(path, stopEar) {
+    const turn = newTurn(path);
+    let text = '';         // the words so far
+    let heardAt = null;    // when they changed last
+    let wait = null;
+    let stale = null;
+    let graceStop = null;
+    let done = null;       // { base, pending, rev, text, result }: handled here, ear still open
+    let handedOver = false;
+    let over = false;      // nothing more is taken from the ear
+    let revised = false;   // later words changed what was written
+
+    // The old, patient way: a server keeps the ledger, or the engine here failed.
+    const handOver = (alternatives) => {
+      clearTimeout(wait);
+      clearTimeout(stale);
+      if (over || done || !text) return;
+      over = true;
+      handedOver = true;
+      turn.stages.speechEnd = now();
+      turn.stages.lastPartial = heardAt;
+      stopEar(true);
+      submitUtterance(text, alternatives, 'voice', turn);
+    };
+
+    // `last`: these are all the words there will be (final, silence, the ear ended).
+    const settle = (alternatives, last) => {
+      clearTimeout(wait);
+      // The ear wasn't sure of these words: re-check even an entry already written.
+      const doubt = Boolean(last && owner.uncertain);
+      if (over || !text || (done && text === done.text && !doubt)) return;
+      if (!useLocal()) { handOver(alternatives); return; }
+      owner.uncertain = false;
+      // The ledger changed under us (a tap, a typed line, undo): leave it alone.
+      if (done && state.rev !== done.rev) { over = true; stopEar(true); return; }
+      let out;
+      try {
+        out = engineHere({ text, alternatives, pending: done ? done.pending : state.pending, ...(doubt ? { uncertain: true } : {}) }, done ? done.base : state.store);
+      } catch (err) {
+        console.warn('[munshi] local engine failed, asking the server', err);
+        if (!done) handOver(alternatives);
+        return;
+      }
+      const result = out.result;
+      const wrote = wroteEntry(result);
+      if (!done) {
+        // A question or an answer is never taken from a partial: wait for the rest.
+        if (!wrote && !last) return;
+        done = { base: state.store, pending: state.pending, rev: 0, text: '', result: null };
+        turn.stages.speechEnd = now();
+      } else if (sameResult(result, done.result)) {
+        // The same entry, now with all the words: keep it quietly.
+        keepHere(out);
+        Object.assign(done, { text, result, rev: state.rev });
+        state.ledger = { ...state.ledger, ...result.ledger };
+        settleUi(result, false);
+        return;
+      } else {
+        revised = true;
+      }
+      turn.stages.lastPartial = heardAt;
+      keepHere(out);
+      showResult(result, turn);
+      if (!wrote) turn.stages.written = null;
+      settleUi(result);
+      Object.assign(done, { text, result, rev: state.rev });
+      clearTimeout(graceStop);
+      if (wrote) graceStop = setTimeout(() => stopEar(false), GRACE_MS);
+      else { over = true; stopEar(true); } // a question or nothing to write: the sentence is over
+    };
+
+    return {
+      turn,
+      partial(words, isFinal, alternatives) {
+        if (over || !words) return;
+        if (turn.stages.speechStart === null) turn.stages.speechStart = now();
+        const changed = words !== text;
+        if (changed) { text = words; heardAt = now(); }
+        if (!done) showExchange(words, '', !isFinal);
+        if (isFinal) { settle(alternatives || [], true); return; }
+        if (!changed) return;
+        const frame = parsePartial(words);
+        const complete = isCompleteEntry(frame, words);
+        const shared = sharedName(frame);
+        const fast = complete && useLocal() && !shared;
+        const closed = fast && endsClosed(frame);
+        clearTimeout(wait);
+        clearTimeout(stale);
+        stale = setTimeout(() => settle([], true), GIVE_UP_AFTER_MS);
+        if (closed) settle([], false); // the sentence is closed: write it now
+        if (over) return;
+        if (done) {
+          // After the write only a complete entry is taken before the final words.
+          if (fast && !closed) wait = setTimeout(() => settle([], false), SETTLE_MS);
+          return;
+        }
+        // The entry forms on the card while the sentence is still being spoken.
+        const balance = peekBalance(words, frame);
+        showCard(balance
+          ? { state: 'forming', name: balance.name, amount: balance.balance, type: null, live: words, why: (frame && frame.why) || [] }
+          : {
+            state: 'forming', live: words, why: (frame && frame.why) || [],
+            name: (frame && frame.name) || null, amount: (frame && frame.amount) || null, type: (frame && ENTRY_TYPES[frame.intent]) || null,
+          });
+        if (closed || shared) return; // not a write yet: wait for the rest
+        if (fast) wait = setTimeout(() => settle([], false), SETTLE_MS);
+        else if ((complete && !useLocal()) || (balance && asksBalance(frame, words))) {
+          wait = setTimeout(() => settle([], true), COMMIT_AFTER_MS);
+        }
+      },
+      end(failed) {
+        clearTimeout(wait);
+        clearTimeout(stale);
+        clearTimeout(graceStop);
+        // Ended with words but no final result (it happens on Android): they count.
+        if (!over && !failed) settle([], true);
+        over = true;
+        if (done && !turn.closed) {
+          turn.closed = true;
+          turn.revised = revised;
+          if (state.rev === done.rev) answer(done.result, 'voice', turn);
+          else logTurn(turn, done.result);
+        }
+        return Boolean(done) || handedOver;
+      },
+    };
+  }
 
   const MIC_ERRORS = {
     'not-allowed': 'micBlocked',
@@ -561,8 +853,52 @@
     }
   }
 
+  // The offline ear (ear-vosk.js) dressed as a browser recogniser, so the
+  // live card and the 250 ms commit below work on it unchanged.
+  function offlineRecognition() {
+    const ear = window.MunshiOfflineEar;
+    const rec = { start: null, stop: () => ear.stop(), abort: null };
+    let ended = false;
+    const result = (text, isFinal) => {
+      if (!ended && rec.onresult) rec.onresult({ results: [Object.assign([{ transcript: text, confidence: 1 }], { isFinal })] });
+    };
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      ear.stop();
+      if (rec.onend) rec.onend();
+    };
+    rec.abort = end;
+    rec.start = () => {
+      ear.start({
+        names: ((state.ledger && state.ledger.customers) || []).map((c) => c.name),
+        // A far voice never reaches the live card or the commit.
+        onPartial: (text, { level } = {}) => { if (!isFarVoice(level)) { owner.heard = level; result(text, false); } },
+        onFinal: (text, { level, confidence } = {}) => {
+          if (ended) return;
+          if (text && isFarVoice(level)) {
+            // As a failure, so startListening keeps none of the partials either.
+            if (rec.onerror) rec.onerror({ error: 'far-voice' });
+            ignoreFarVoice();
+          } else if (text) {
+            owner.heard = level;
+            owner.uncertain = isUnsure(confidence);
+            result(text, true);
+          }
+          end();
+        },
+        onError: (err) => {
+          if (rec.onerror) rec.onerror({ error: err && err.name === 'NotAllowedError' ? 'not-allowed' : 'audio-capture' });
+          end();
+        },
+      });
+      if (rec.onstart) rec.onstart();
+    };
+    return rec;
+  }
+
   function startListening() {
-    if (!SpeechRecognition) {
+    if (!SpeechRecognition && state.speech !== 'offline') {
       showNotice(t('micUnsupported'));
       el.typing.open = true;
       el.typeInput.focus();
@@ -573,69 +909,29 @@
     if (synth) synth.cancel();
     showNotice('');
 
-    const recognition = new SpeechRecognition();
+    const recognition = state.speech === 'offline' ? offlineRecognition() : new SpeechRecognition();
     recognition.lang = t('speech');
     recognition.interimResults = true;
     recognition.maxAlternatives = 4;
     recognition.continuous = false;
-    let sent = false;
     let heardAnything = false;
     let failed = false;
-    let lastText = '';
-    let stableTimer = null;
-    let staleTimer = null;
-    const turn = newTurn('browser');
-
-    // The final result, the meaning-based end and the fallback all end here,
-    // and only the first of them counts: one sentence, one write.
-    const commit = (text, alternatives) => {
-      clearTimeout(stableTimer);
-      clearTimeout(staleTimer);
-      if (sent || !text) return;
-      sent = true;
-      turn.stages.speechEnd = now();
-      submitUtterance(text, alternatives, 'voice', turn);
-    };
-    // Ending before the recogniser does: abort(), since stop() would still deliver a final result.
-    const commitNow = () => {
-      commit(lastText, []);
-      try { recognition.abort(); } catch (_) { /* already stopped */ }
-    };
+    // Ending before the recogniser does: abort() drops what it still holds,
+    // stop() lets it deliver a final result first.
+    const sentence = hearSentence('browser', (dropRest) => {
+      try { if (dropRest) recognition.abort(); else recognition.stop(); } catch (_) { /* already stopped */ }
+    });
+    const { turn } = sentence;
 
     recognition.onstart = () => { state.listening = true; renderMic(); showCard({ state: 'listening' }); };
     recognition.onspeechstart = () => { if (turn.stages.speechStart === null) turn.stages.speechStart = now(); };
     recognition.onresult = (event) => {
-      if (sent) return;
       const result = event.results[event.results.length - 1];
-      const best = result[0].transcript.trim();
       // Android Chrome can mark a partial final with confidence 0; a real final has a confidence.
       const isFinal = result.isFinal && result[0].confidence !== 0;
       heardAnything = true;
-      if (turn.stages.speechStart === null) turn.stages.speechStart = now();
-      const changed = best !== lastText;
-      if (changed) { lastText = best; turn.stages.lastPartial = now(); }
-      showExchange(best, '', !isFinal);
-      if (isFinal) {
-        commit(best, Array.from(result).slice(1).map((a) => a.transcript.trim()));
-        return;
-      }
-      if (!changed) return;
-      // The entry forms on the card while the sentence is still being spoken.
-      const frame = parsePartial(best);
-      const balance = peekBalance(best, frame);
-      showCard(balance
-        ? { state: 'forming', name: balance.name, amount: balance.balance, type: null, live: best, why: (frame && frame.why) || [] }
-        : {
-          state: 'forming', live: best, why: (frame && frame.why) || [],
-          name: (frame && frame.name) || null, amount: (frame && frame.amount) || null, type: (frame && ENTRY_TYPES[frame.intent]) || null,
-        });
-      // Turn-end by meaning: a complete entry (or a question about a known
-      // customer) that stays the same for a moment is the end of the sentence.
-      // Anything else waits for the recogniser, or for a long silence.
-      clearTimeout(stableTimer);
-      clearTimeout(staleTimer);
-      if (balance || isCompleteEntry(frame, best)) stableTimer = setTimeout(commitNow, COMMIT_AFTER_MS);
-      staleTimer = setTimeout(commitNow, GIVE_UP_AFTER_MS);
+      sentence.partial(result[0].transcript.trim(), isFinal,
+        isFinal ? Array.from(result).slice(1).map((a) => a.transcript.trim()) : []);
     };
     recognition.onerror = (event) => {
       // The browser has no working speech service here: hand over to the server's.
@@ -655,11 +951,7 @@
     recognition.onend = () => {
       state.listening = false;
       state.recognition = null;
-      // Ended with words but no final result (it happens on Android): they count.
-      if (!sent && lastText && !failed) commit(lastText, []);
-      clearTimeout(stableTimer);
-      clearTimeout(staleTimer);
-      if (!sent) clearCard();
+      if (!sentence.end(failed)) clearCard();
       // The recogniser can stop without a result or an error (silence, a tab
       // switch). Never leave the person looking at a mic that did nothing.
       if (!heardAnything && !failed) showNotice(t('micNoSpeech'));
@@ -711,6 +1003,10 @@
   // --- the microphone, kept open between sentences where that is safe ---
 
   const mic = { stream: null, opening: null, context: null, analyser: null, samples: null, timer: null };
+  // A shop counter is noisy: let the browser clean the voice wherever we open the
+  // mic ourselves (here and in ear-vosk.js). Chrome's own recogniser (startListening)
+  // opens the mic itself, so none of this, nor the far-voice check, reaches it.
+  const CLEAN_AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 
   function micIsLive() {
     return Boolean(mic.stream) && mic.stream.getAudioTracks().some((track) => track.readyState === 'live');
@@ -721,9 +1017,7 @@
     if (micIsLive()) return Promise.resolve(mic.stream);
     if (mic.opening) return mic.opening;
     releaseMic();
-    mic.opening = navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-    }).then((stream) => {
+    mic.opening = navigator.mediaDevices.getUserMedia({ audio: CLEAN_AUDIO }).then((stream) => {
       mic.stream = stream;
       // A loudness meter on the same stream, so the recording can end by itself.
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -858,7 +1152,10 @@
         return;
       }
       mic.analyser.getFloatTimeDomainData(mic.samples);
-      const events = detector.push(VAD.loudness(mic.samples), now);
+      const level = VAD.loudness(mic.samples);
+      // Not the first moment after the mic opens: that is the "listening" beep.
+      if (now - rec.startedAt >= EARCON_MS) rec.levels.push(level);
+      const events = detector.push(level, now);
       for (const event of events) {
         if (event === 'start') { rec.spoke = true; rec.turn.stages.speechStart = Math.round(now); }
         if (event === 'start' || event === 'resume') rec.spokeUntil = null;
@@ -925,6 +1222,7 @@
       early: null,           // the request sent at the first pause, if still good
       earlySends: 0,
       wantSnapshot: false,
+      levels: [],            // loudness readings, for the far-voice check
       // A recording cut off part-way is only a valid file in these formats.
       canSendEarly: Boolean(VAD) && /webm|ogg/.test(media.mimeType || mime),
       turn: newTurn('server'),
@@ -950,6 +1248,14 @@
         if (!rec.cancelled) showNotice(t('micNoSpeech'));
         return;
       }
+      const level = rec.levels.length ? VAD.speechLevel(rec.levels) : null;
+      if (isFarVoice(level)) {
+        if (early) early.controller.abort();
+        ignoreFarVoice();
+        renderMic();
+        return;
+      }
+      owner.heard = level;
       rec.turn.stages.speechEnd = now();
       if (rec.spokeUntil !== null) rec.turn.stages.lastPartial = Math.round(rec.spokeUntil);
       submitVoice(new Blob(rec.chunks, { type: rec.mime }), early, rec.spokeUntil, rec.turn);
@@ -1059,6 +1365,9 @@
 
   // The mic button: record for the server, or use the browser's speech engine.
   function useMic() {
+    // A tap on the mic means "this one sentence, by hand": hands-free gives the mic up.
+    if (window.MunshiHandsFree && window.MunshiHandsFree.on) window.MunshiHandsFree.stop();
+    if (navigator.onLine === false || state.speech === 'offline') state.speech = chooseSpeech();
     if (state.speech === 'server') startRecording();
     else startListening();
   }
@@ -1089,9 +1398,43 @@
   });
   el.typeForm.addEventListener('submit', (event) => {
     event.preventDefault();
+    clearTimeout(dictation.timer);
+    dictation.turn = null;
     const text = el.typeInput.value;
     el.typeInput.value = '';
     submitUtterance(text, [], 'typed');
+  });
+
+  // Wispr Flow (or any dictation app) puts text in the box with no key pressed,
+  // or pastes it: that text was spoken, so it saves itself like speech, with the
+  // same quiet wait. Typing, deleting or undoing by hand still needs Enter.
+  const dictation = { lastKey: -1e9, timer: null, turn: null };
+  el.typeInput.addEventListener('keydown', () => { dictation.lastKey = now(); });
+  el.typeInput.addEventListener('input', (event) => {
+    const at = now();
+    const kind = event.inputType || '';
+    const byHand = (at - dictation.lastKey < 80 && kind !== 'insertFromPaste')
+      || event.isComposing || /^(delete|history)/.test(kind);
+    if (byHand) {
+      clearTimeout(dictation.timer); // a hand on the keys: wait for Enter
+      dictation.turn = null;
+      return;
+    }
+    if (!dictation.turn) { dictation.turn = newTurn('dictation'); dictation.turn.stages.speechStart = at; }
+    dictation.turn.stages.lastPartial = at;
+    const text = el.typeInput.value;
+    const wait = isCompleteEntry(parsePartial(text), text) ? COMMIT_AFTER_MS : 700;
+    clearTimeout(dictation.timer);
+    const send = () => {
+      if (state.busy) { dictation.timer = setTimeout(send, 100); return; }
+      const turn = dictation.turn;
+      dictation.turn = null;
+      if (turn) turn.stages.speechEnd = now(); // as speech does: the quiet wait is not Munshi's time
+      const said = el.typeInput.value;
+      el.typeInput.value = '';
+      submitUtterance(said, [], 'dictation', turn);
+    };
+    dictation.timer = setTimeout(send, wait);
   });
   el.speakToggle.addEventListener('change', () => {
     state.speakOn = el.speakToggle.checked;
@@ -1129,6 +1472,7 @@
       if (!result) result = await api('/api/undo', { lang: state.lang });
       // Only a timed (spoken) entry has a timing record to mark; a typed one has none.
       if (result.action !== 'nothing_to_undo' && state.lastWriteTimed) markLastWrong();
+      if (result.action !== 'nothing_to_undo') forgetVoice();
       state.lastWriteTimed = false;
       clearCard();
       state.ledger = { ...state.ledger, ...result.ledger };
@@ -1136,6 +1480,7 @@
       state.focus = null;
       showExchange(t('undoLast'), result.reply, false);
       renderLedger();
+      persist();
       speak(result.reply);
     } catch (_) {
       showNotice(t('serverError'));
@@ -1168,6 +1513,52 @@
       useMic();
     }
   });
+  // ---------- hands-free (handsfree.js): "Munshi …", heard on this device ----------
+  const handsFree = window.MunshiHandsFree;
+  const ear = window.MunshiOfflineEar;
+  if (handsFree && ear && window.Worker && window.WebAssembly) {
+    const toggle = $('handsFreeToggle');
+    const status = $('handsFreeStatus');
+    const show = (key) => { status.hidden = !key; status.textContent = key ? t(key) : ''; };
+    $('handsFreeRow').hidden = false;
+    const handlers = {
+      onChange: (on, err) => {
+        toggle.checked = on;
+        show(on ? 'handsFreeOn' : null);
+        if (err) showNotice(t(err.name === 'NotAllowedError' ? 'micBlocked' : 'micMissing'));
+      },
+      onPartial: (text) => { if (!state.busy) showExchange(text, '', true); },
+      // The shortest start of the words that already makes the whole entry they
+      // make, so the neighbours' talk run on after it is left out. null: not yet.
+      entryIn: (text) => {
+        const full = parsePartial(text);
+        if (!isCompleteEntry(full, text)) return null;
+        const words = text.split(/\s+/);
+        for (let k = 2; k < words.length; k++) {
+          const f = parsePartial(words.slice(0, k).join(' '));
+          if (f && f.intent === full.intent && f.name === full.name && f.amount === full.amount) return words.slice(0, k).join(' ');
+        }
+        return text;
+      },
+      onSentence: (text, { level, confidence } = {}) => {
+        if (isFarVoice(level)) { ignoreFarVoice(); return; }
+        owner.heard = level;
+        owner.uncertain = isUnsure(confidence);
+        const turn = newTurn('handsfree');
+        turn.stages.speechEnd = now();
+        submitUtterance(text, [], 'handsfree', turn);
+      },
+    };
+    toggle.addEventListener('change', () => {
+      if (!toggle.checked) { handsFree.stop(); show(null); return; }
+      stopListening();
+      cancelRecording();
+      show(ear.status() === 'ready' ? 'handsFreeOn' : 'handsFreeLoading');
+      ear.prepare().then(() => { if (toggle.checked) handsFree.start(handlers); },
+        () => { toggle.checked = false; show(null); showNotice(t('serverError')); });
+    });
+  }
+
   if (synth && typeof synth.addEventListener === 'function') {
     synth.addEventListener('voiceschanged', () => {}); // makes Chrome load its voice list early
   }
@@ -1184,5 +1575,12 @@
     renderStaticText();
     renderLedger();
     showVoiceSupportNotice();
+    // The home-screen "Speak" shortcut opens /?listen=1. iOS opens no mic without a tap.
+    let listen = null;
+    try { listen = new URLSearchParams(window.location.search).get('listen'); } catch (_) { /* old browser */ }
+    if (listen === '1') {
+      if (isIOS) showNotice(t('tapOnceToListen'));
+      else useMic();
+    }
   })();
 })();

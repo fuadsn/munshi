@@ -134,6 +134,9 @@ button { cursor: pointer; touch-action: manipulation; }
 .mic.is-busy { opacity: 0.6; }
 @keyframes pulse { to { transform: scale(1.22); opacity: 0; } }
 .mic-status { font-size: 1.05rem; font-weight: 700; min-height: 1.6em; text-align: center; }
+.toggle.handsfree { min-height: 40px; order: 3; }
+.handsfree-status { order: 4; margin: 0; padding: 6px 12px; border-radius: 999px; font-size: 0.9rem; font-weight: 600;
+  text-align: center; background: var(--credit-soft); color: var(--credit); }
 
 .exchange {
   padding: 14px 16px; border-radius: 14px;
@@ -168,6 +171,7 @@ button { cursor: pointer; touch-action: manipulation; }
   border: 2px solid var(--line); background: var(--bg); font-size: 1.05rem;
 }
 .typing input:focus { border-color: var(--brand); outline: none; }
+.type-hint { color: var(--muted); font-size: 0.85rem; margin: 2px 0 0; }
 .typing button, .ghost {
   border-radius: 12px; min-height: 52px; padding: 0 18px; font-weight: 700;
 }

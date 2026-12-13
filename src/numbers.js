@@ -36,15 +36,18 @@ const HINDI_1_TO_99 = [
   'इक्यानवे', 'बानवे', 'तिरानवे', 'चौरानवे', 'पंचानवे', 'छियानवे', 'सत्तानवे', 'अट्ठानवे', 'निन्यानवे',
 ];
 
-const ADDITIVE = table([
-  // English
+const ENGLISH = [
   ['zero', 0], ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5],
   ['six', 6], ['seven', 7], ['eight', 8], ['nine', 9], ['ten', 10],
   ['eleven', 11], ['twelve', 12], ['thirteen', 13], ['fourteen', 14], ['fifteen', 15],
   ['sixteen', 16], ['seventeen', 17], ['eighteen', 18], ['nineteen', 19],
   ['twenty', 20], ['thirty', 30], ['forty fourty', 40], ['fifty', 50],
   ['sixty', 60], ['seventy', 70], ['eighty', 80], ['ninety', 90],
+];
+const ENGLISH_VALUES = table(ENGLISH);
 
+const ADDITIVE = table([
+  ...ENGLISH,
   // Hindi, romanised (the forms people actually type and STT actually emits)
   ['shunya', 0], ['ek', 1], ['do', 2], ['teen tin', 3], ['char chaar', 4],
   ['panch paanch', 5], ['chhe che chah chhah', 6], ['saat', 7], ['aath ath', 8],
@@ -117,22 +120,37 @@ function readNumberWords(tokens, start) {
   let sawWord = false;
   let sawMultiplier = false;
   let onlyAmbiguous = true;
-  let words = 0;
+  let range = false;
+  let shorthand = false;
   let i = start;
 
   for (; i < tokens.length; i++) {
     const t = tokens[i];
     if (ADDITIVE.has(t)) {
       const v = ADDITIVE.get(t);
-      // "two fifty" = 250, "three seventy five" = 375: a word for 1-9, then
-      // one for 10-99, with no "hundred" said.
-      if (words === 1 && !sawMultiplier && current >= 1 && current <= 9 && v >= 10 && v <= 99) current = current * 100 + v;
-      else current += v;
-      words += 1;
+      const prev = i > start ? ADDITIVE.get(tokens[i - 1]) : undefined;
+      if (prev !== undefined) {
+        // Hindi 1–99 are whole words. English can join tens and units or
+        // omit "hundred" in "two fifty" and "three seventy five".
+        const english = ENGLISH_VALUES.has(tokens[i - 1]) && ENGLISH_VALUES.has(t);
+        const tensUnits = english && prev >= 20 && v >= 1 && v <= 9;
+        // Malayalam has words for hundreds and thousands with smaller tails.
+        const tail = prev >= 100 && v < prev;
+        if (english && i === start + 1 && prev >= 1 && prev <= 9 && v >= 10) {
+          current *= 100;
+          shorthand = true;
+        } else if (!tensUnits && !tail) {
+          // Consume the whole span so "do teen sau" has neither a guessed
+          // value nor a leftover word that could become a customer name.
+          range = true;
+        }
+      }
+      current += v;
       sawWord = true;
       if (!AMBIGUOUS.has(t)) onlyAmbiguous = false;
     } else if (MULTIPLIER.has(t)) {
       const m = MULTIPLIER.get(t);
+      if (shorthand) range = true; // "two fifty hundred" has an extra scale
       if (fraction !== null) {
         total += fraction * m;
         fraction = null;
@@ -154,7 +172,8 @@ function readNumberWords(tokens, start) {
       sawWord = true;
       onlyAmbiguous = false;
     } else if (t === 'and' && sawWord && isNumberWord(tokens[i + 1])) {
-      // "two hundred and fifty"
+      // "two hundred and fifty" is one amount; "two and three" is not.
+      if (ADDITIVE.get(tokens[i - 1]) < 100) range = true;
     } else {
       break;
     }
@@ -163,7 +182,7 @@ function readNumberWords(tokens, start) {
   if (!sawWord) return null;
   if (fraction !== null) total += fraction;
   if (offset) current = (current || 1) + offset;
-  return { value: total + current, start, end: i - 1, sawMultiplier, onlyAmbiguous };
+  return { value: range ? null : total + current, start, end: i - 1, sawMultiplier, onlyAmbiguous };
 }
 
 /**
@@ -171,7 +190,8 @@ function readNumberWords(tokens, start) {
  * A number followed by a unit ("2 kilo") is a quantity, never the amount.
  * `groups` counts the separate amounts heard, so "200 udhaar 50 jama" can be
  * told apart from "200".
- * @returns {{value:number,start:number,end:number,nearCurrency:boolean,groups:number}|null}
+ * A range has a span but no usable value, even alongside a digit amount.
+ * @returns {{value:number|null,start:number,end:number,nearCurrency:boolean,sawMultiplier:boolean,groups:number}|null}
  */
 function extractAmount(tokens, { isCurrency = () => false, isUnit = () => false, expectAmount = false } = {}) {
   const used = new Set();
@@ -206,7 +226,7 @@ function extractAmount(tokens, { isCurrency = () => false, isUnit = () => false,
     for (let k = i; k <= end; k++) used.add(k);
     if (!isUnit(tokens[end + 1])) {
       const nearCurrency = isCurrency(tokens[end + 1]) || isCurrency(tokens[i - 1]);
-      digitHits.push({ value, start: i, end, nearCurrency });
+      digitHits.push({ value, start: i, end, nearCurrency, sawMultiplier: end > i });
     }
     i = end;
   }
@@ -220,8 +240,9 @@ function extractAmount(tokens, { isCurrency = () => false, isUnit = () => false,
     i = r.end;
     if (isUnit(tokens[r.end + 1])) continue;
     const nearCurrency = isCurrency(tokens[r.end + 1]) || isCurrency(tokens[r.start - 1]);
+    if (r.value === null) return { ...r, nearCurrency, groups: 1 };
     const trusted = r.sawMultiplier || !r.onlyAmbiguous || nearCurrency || expectAmount;
-    if (trusted && r.value > 0) wordHits.push({ value: r.value, start: r.start, end: r.end, nearCurrency });
+    if (trusted && r.value > 0) wordHits.push({ value: r.value, start: r.start, end: r.end, nearCurrency, sawMultiplier: r.sawMultiplier });
   }
 
   const hits = digitHits.length ? digitHits : wordHits;

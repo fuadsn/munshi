@@ -2,7 +2,7 @@
  * Network first, so a fresh deploy always wins; the cache is only the fallback.
  * /api/ calls and other origins are never touched. */
 const CACHE = 'munshi-shell-v1';
-const SHELL = ['/', '/styles.css', '/i18n.js', '/vad.js', '/core.js', '/card.js', '/app.js',
+const SHELL = ['/', '/styles.css', '/i18n.js', '/vad.js', '/core.js', '/card.js', '/ear-vosk.js', '/handsfree.js', '/app.js',
   '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -21,7 +21,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  // /models/: the offline ear keeps its own copy (IndexedDB); a second 44 MB one here is waste.
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')
+    || url.pathname.startsWith('/models/')) return;
   event.respondWith(fetch(req).then((res) => {
     if (res.ok) {
       const copy = res.clone();

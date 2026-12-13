@@ -32,6 +32,12 @@ function normalizeText(input) {
   s = s.replace(/₹/g, ' rupees ');
   s = s.replace(/\brs\.?(?=\s*\d)/g, ' rupees ');
   s = s.replace(/(\d)\s*\/-/g, '$1 ');
+  // English contractions: "he'd pay" -> "he would pay", "he'd paid" -> "he had
+  // paid", "won't" -> "will not", "didn't" -> "did not", "she'll" -> "she will".
+  s = s.replace(/\bwon[’'`]t\b/g, 'will not').replace(/\bcan[’'`]t\b/g, 'can not')
+    .replace(/n[’'`]t\b/g, ' not').replace(/[’'`]ll\b/g, ' will')
+    .replace(/[’'`]d(?=\s+(?:already\s+)?(?:\w+ed|paid|given|taken|sent|got|bought|been|done)\b)/g, ' had')
+    .replace(/[’'`]d\b/g, ' would');
   // English possessive: "suresh's" -> "suresh".
   s = s.replace(/[’'`]s\b/g, ' ');
 

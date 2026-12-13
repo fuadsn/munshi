@@ -38,6 +38,11 @@
           <span class="sr-only" id="micLabel"></span>
         </button>
         <p class="mic-status" id="micStatus" aria-live="polite"></p>
+        <label class="toggle handsfree" id="handsFreeRow" hidden>
+          <input type="checkbox" id="handsFreeToggle">
+          <span data-i18n="handsFree"></span>
+        </label>
+        <p class="handsfree-status" id="handsFreeStatus" role="status" hidden></p>
       </div>
 
       <section id="entryCard" class="mc"></section>
@@ -60,6 +65,7 @@
           <button type="submit" data-i18n="send"></button>
         </form>
       </details>
+      <p class="type-hint">Wispr Flow से बोलें — अपने आप जुड़ जाएगा / Dictate with Wispr Flow — it saves itself</p>
 
       <label class="toggle">
         <input type="checkbox" id="speakToggle" checked>
@@ -108,6 +114,8 @@
   <script src="/vad.js" defer></script>
   <script src="/core.js" defer></script>
   <script src="/card.js" defer></script>
+  <script src="/ear-vosk.js" defer></script>
+  <script src="/handsfree.js" defer></script>
   <script src="/app.js" defer></script>
   <script>
     // Offline shell only; the app works the same if this fails.

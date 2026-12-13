@@ -353,18 +353,18 @@ test('something that did not happen is never written down', () => {
   assert.equal(ledger.balanceOf('Ramesh'), 200);
 });
 
-test('"Ramesh has to give me 100" adds to what he owes instead of recording a payment', () => {
+test('an existing obligation reads the balance without adding to it', () => {
   const { ledger, say } = conversation('Ramesh');
   say('Ramesh ko 250 udhaar');
   const english = say('Ramesh has to give me uh 100 rupees', 'en');
-  assert.equal(english.action, 'credit');
-  assert.equal(english.reply, 'Wrote 100 rupees credit for Ramesh. Ramesh now owes 350 rupees.');
+  assert.equal(english.action, 'balance');
+  assert.equal(english.reply, 'Ramesh owes 250 rupees.');
   const hindi = say('रमेश को मुझे 100 रुपये देने हैं', 'hi');
-  assert.equal(hindi.action, 'credit');
-  assert.equal(ledger.balanceOf('Ramesh'), 450);
+  assert.equal(hindi.action, 'balance');
+  assert.equal(ledger.balanceOf('Ramesh'), 250);
   // Who owes whom is unclear here, so the app asks instead of guessing.
   assert.equal(say('I have to give Ramesh 100 rupees', 'en').action, 'ask');
-  assert.equal(ledger.balanceOf('Ramesh'), 450);
+  assert.equal(ledger.balanceOf('Ramesh'), 250);
 });
 
 test('"who owes the most" answers with the total and the largest account', () => {

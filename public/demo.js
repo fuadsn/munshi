@@ -60,6 +60,13 @@
     $('backtrack').textContent = String(fixed);
     $('backSub').textContent = fixed === 1 ? 'entry fixed by just saying so' : 'entries fixed by just saying so';
 
+    // Entries written, then undone, corrected or reversed. app.js marks them `wrong`;
+    // older logs only flipped firstTimeRight on the credit or payment row.
+    const writes = rows.filter((r) => ['credit', 'payment', 'corrected'].includes(r.action));
+    const wrong = writes.filter((r) => r.wrong === true || (r.action !== 'corrected' && r.firstTimeRight === false)).length;
+    $('wrong').textContent = String(wrong);
+    $('wrongSub').textContent = `of ${writes.length} written: later undone, corrected or reversed`;
+
     // One bar per recent sentence: the speech service's share, then Munshi's own.
     const recent = timed.slice(-12).reverse();
     const scale = Math.max(1200, ...recent.map((r) => r.heardToWrittenMs));
@@ -78,8 +85,9 @@
       const line = h('span', 'line700');
       line.style.left = `${(100 * 700) / scale}%`;
       track.append(speech, own, line);
+      const by = r.path ? `${r.path} · ` : ''; // browser, server, offline or dictation
       li.append(track, h('span', 'total', `${Math.round(total)} ms`),
-        h('span', 'split', num(r.understandMs) === null ? 'Munshi –' : `Munshi ${fmtMs(munshi)} ms`));
+        h('span', 'split', by + (num(r.understandMs) === null ? 'Munshi –' : `Munshi ${fmtMs(munshi)} ms`)));
       if (total > 1000) li.classList.add('slow');
       list.append(li);
     }
@@ -147,6 +155,21 @@
     .then((data) => { sentences = Array.isArray(data.sentences) ? data.sentences : []; drawSet(null); })
     .catch(() => { $('setScore').textContent = 'Could not load /demo-sentences.json'; });
   $('runSet').addEventListener('click', runSet);
+
+  // The test suite's own count, written by hand into /bench.json after each run:
+  // { offscript, heldout, wrong: { offscript, heldout }, date, note }
+  fetch('/bench.json', { cache: 'no-store' })
+    .then((res) => res.json())
+    .then((b) => {
+      // `wrong` is { offscript, heldout }, or one number for both sets.
+      const w = b.wrong && typeof b.wrong === 'object' ? b.wrong : null;
+      const bad = w ? (num(w.offscript) || 0) + (num(w.heldout) || 0) : num(b.wrong) || 0;
+      const split = w ? `${w.offscript} of ${b.offscript} off-script, ${w.heldout} of ${b.heldout} held-out`
+        : `${b.offscript} off-script and ${b.heldout} held-out sentences`;
+      $('bench').textContent = `${bad} / ${(num(b.offscript) || 0) + (num(b.heldout) || 0)}`;
+      $('benchSub').textContent = `wrong writes: ${split}${b.note ? `. ${b.note}` : ''} · ${b.date}`;
+    })
+    .catch(() => { $('benchSub').textContent = 'Could not load /bench.json'; });
 
   // ---- c. Playground -------------------------------------------------------
 

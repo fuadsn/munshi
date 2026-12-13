@@ -89,12 +89,29 @@ const DONE_AFTER_STEM = wordClass(
 
 // ---- money that is still to come: "Ramesh has to give me 100", "रमेश ने 100 रुपये देने हैं" ----
 // These describe a debt, not a payment, however much they talk about paying.
-const LATER_WORD = wordClass('should must will shall gonna gotta ll');
+const LATER_WORD = wordClass('should must will would shall gonna gotta ll');
 const LATER_BEFORE_TO = wordClass('has have had needs need got supposed going yet still ought promised promise promises');
 // "de jayega" (will come and give): giving that has not happened yet.
 const WILL_GO = wordClass('jayega jaayega jaega jayegi jaayegi jaegi jayenge jaenge जाएगा जायेगा जाएगी जायेगी जाएंगे जायेंगे');
 // Promise words: a promise to pay writes nothing.
 const PROMISE = wordClass('promised promise promises vaada vada waada wada वादा');
+// A day still to come: "Imran pays 200 on Friday", "agle hafte 500 de". Not
+// "kal": it is yesterday and tomorrow, so "kal 200 diye" stays a payment.
+// (parso is both too, but only ever counts with an unfinished verb.)
+const FUTURE_TIME = wordClass(
+  'tomorrow tmrw tomorow tommorow tommorrow later baad baadme baadmein agle agli agla next parso parson weekend ' +
+  'monday tuesday wednesday thursday friday saturday sunday somvar somwar mangalvar mangalwar budhvar budhwar ' +
+  'guruvar guruwar shukravar shukrawar shanivar shaniwar ravivar raviwar itvaar itwar ' +
+  'बाद अगले अगली अगला परसों परसो सोमवार मंगलवार बुधवार गुरुवार बृहस्पतिवार शुक्रवार शनिवार रविवार इतवार',
+);
+// The paying verb in a form that has not happened yet ("pay", "de", "dena").
+const PAY_UNFINISHED = wordClass(
+  'pay pays paying give gives send sends repay repays return returns settle settles clear clears deposit deposits ' +
+  'transfer transfers de dee dena dene deni bhej bhejna bhejne chukana chukane lautana lautane bharna bharne ' +
+  'दे देना देने देनी भेज भेजना चुकाना चुकाने लौटाना लौटाने भरना भरने',
+);
+// Words that say it already happened: "jama kiye", "jama hua", "did pay", "aaye".
+const DONE_WORD = wordClass('kiya kiye kiyaa kia kie hua hue hui did aaye aaya aagaye aagaya किया किए किये हुआ हुए हुई आए आया');
 const HINDI_TO_GIVE = wordClass(
   'dena dene deni chukana chukane lautana lautane bharna bharne ' +
   'देना देने देनी चुकाना चुकाने लौटाना लौटाने भरना भरने',
@@ -104,15 +121,29 @@ const HINDI_AUX = wordClass(
   'hai hain he hein hoga honge padega padenge baaki baki tha thi है हैं होगा होंगे पड़ेगा पड़ेंगे बाकी था थे थी',
 );
 const HINDI_WILL_GIVE = wordClass(
-  'dega degi denge dengi karega karegi karenge chukayega chukaega lautayega lautaega bharega ' +
-  'देगा देगी देंगे देंगी करेगा करेगी करेंगे चुकाएगा चुकाएगी लौटाएगा लौटाएगी भरेगा',
+  'dega degi denge dengi dunga dungi doonga doongi deunga deungi doge dogi ' +
+  'karega karegi karenge karengi karunga karungi karoonga karoongi ' +
+  'chukayega chukaega chukayegi chukaegi chukayenge chukaenge chukaunga chukaungi ' +
+  'lautayega lautaega lautayegi lautaegi lautayenge lautaenge lautaunga lautaungi ' +
+  'bharega bharegi bharenge bharunga bharungi bhejega bhejegi bhejenge bhejunga bhejungi ' +
+  'देगा देगी देंगे देंगी दूँगा दूँगी दोगे दोगी करेगा करेगी करेंगे करेंगी करूँगा करूँगी ' +
+  'चुकाएगा चुकायेगा चुकाएगी चुकायेगी चुकाएंगे चुकाऊँगा चुकाऊँगी ' +
+  'लौटाएगा लौटायेगा लौटाएगी लौटायेगी लौटाएंगे लौटाऊँगा लौटाऊँगी ' +
+  'भरेगा भरेगी भरेंगे भरूँगा भरूँगी भेजेगा भेजेगी भेजेंगे भेजूँगा भेजूँगी',
 );
-const HINDI_WILL_RECEIVE = wordClass('milega milenge aayega aayenge मिलेगा मिलेंगे आएगा आएंगे');
+const HINDI_WILL_RECEIVE = wordClass(
+  'milega milegi milenge milengi aayega aayegi aayenge lega legi lenge lengi lunga lungi loonga loongi ' +
+  'मिलेगा मिलेगी मिलेंगे मिलेंगी आएगा आएगी आएंगे लेगा लेगी लेंगे लेंगी लूँगा लूँगी',
+);
 const RECEIVE = wordClass('take collect get receive recover');
-// A payment that is stated as finished outranks any "will" or "has to" in the same sentence.
+// Completed verbs can refer to an earlier transaction in a promise to repay.
+const ENGLISH_PAID = 'paid gave given received returned repaid settled deposited cleared sent transferred';
+const ENGLISH_DONE = wordClass(ENGLISH_PAID + ' took taken bought purchased borrowed charged debited');
+const TOOK_ALREADY = wordClass('liya liye li लिया लिए लिये ली');
+const WENT = wordClass('gaya gayi gaye गया गई गयी गए');
 const PAID_ALREADY = wordClass(
-  'paid gave given received returned repaid settled deposited cleared sent transferred dekar देकर ' +
-  'diya diye di mila mile mili chukaya chukaye lautaya lautaye ' +
+  ENGLISH_PAID + ' dekar देकर ' +
+  'diya diye diyaa di mila mile mili chukaya chukaye lautaya lautaye ' +
   'दिया दिए दिये दी मिला मिले मिली चुकाया चुकाए लौटाया लौटाए',
 );
 const FIRST_PERSON = wordClass(
@@ -163,6 +194,12 @@ const UNIT = wordClass(
   'pack packs packet dozen darjan piece pieces pc pcs bori bag bags bottle bottles botal dabba dabbe dibba box ' +
   'किलो केजी ग्राम लीटर पैकेट दर्जन बोरी बोतल डब्बा डिब्बा पीस',
 );
+// Words for goods themselves: "4 items", "do cheezein". Right after a bare
+// count they count goods; "200 ka saamaan" (with ka) is still money.
+const GOODS = wordClass(
+  'item items thing things stuff goods product products cheez cheezein cheezen cheeze cheezon saman saamaan samaan maal ' +
+  'सामान माल चीज़ चीज चीज़ें चीजें',
+);
 // "35 rupees each", "55 rupaye kilo ke bhaav se": the amount is a unit price.
 const PER = wordClass('each per prati har bhaav bhav bhaw rate हर प्रति भाव रेट');
 // "Ramesh aur Suresh": two people in one sentence.
@@ -193,7 +230,7 @@ const MARKERS = {
   possessiveAfter: wordClass('ka ki ke का की के'),
   otherBefore: wordClass('of for by'),
   // "Imran's account", "Ramesh khata": the account named is the customer.
-  accountAfter: wordClass('account khata khaata khate khaate खाता खाते अकाउंट'),
+  accountAfter: wordClass('account tab khata khaata khate khaate hisaab hisab खाता खाते हिसाब अकाउंट'),
 };
 
 // Function words and shop filler that can never be part of a customer name.
@@ -207,10 +244,11 @@ const STOPWORDS = wordClass(
   'towards against as new customer shop okay ok hey hello hi back up down out off them will can could should ' +
   'would there here yes no not so then also too only still name named called one mr mrs sir madam some ' +
   'whom which maximum max least t m d ll ve re tomorrow later soon ' +
-  'uh um umm uhh uhm er erm hmm hm ah oh like well actually basically ' +
+  'uh um umm uhh uhm er erm hmm hm ah oh like well actually basically via through thru using directly immediately ' +
+  'turant turat jaldi foran fauran seedha sidha ' +
   'made make makes making done doing getting taking came come went said says want wants wanted ' +
   'people customers log logon grahak grahakon online upi gpay paytm phonepe cash ' +
-  'advance half rest remaining left extra less bill time day week month morning evening night already ' +
+  'advance half rest remaining left extra another less bill tab khaata time day week month hafte hafta mahine mahina morning evening night already ' +
   // things money is spent on, never a customer: "bijli ka bill 500"
   'bijli bijlee light electricity kiraya kiraaya kiraye rent dukaan dukan shop gas paani pani water ' +
   'recharge salary tankhwah emi fees fee ' +
@@ -251,6 +289,7 @@ module.exports = {
   GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, YES, NO, NEW_ACCOUNT, STATE_AFTER_SETTLE,
   QUESTION_START, REQUEST_START, NEGATION,
   LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,
-  HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, FIRST_PERSON, MARKERS, STOPWORDS,
+  HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, ENGLISH_DONE, TOOK_ALREADY, WENT, FIRST_PERSON, MARKERS, STOPWORDS,
   UNIT, AND, CORRECTION_PAIRS, CORRECTION_WORDS, CORRECTION_WEAK, REVERSE, REMIND, WILL_GO, PROMISE, PER,
+  FUTURE_TIME, PAY_UNFINISHED, DONE_WORD, GOODS,
 };

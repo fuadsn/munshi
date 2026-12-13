@@ -180,5 +180,18 @@
     return samples.length ? Math.sqrt(sum / samples.length) : 0;
   }
 
-  return { createEndpointer, loudness, DEFAULTS };
+  /**
+   * How loud a sentence was spoken: the median of its loud readings (those
+   * above 30% of its peak), so pauses and silence before a short "haan" do not
+   * drag it down. 0 when empty.
+   */
+  function speechLevel(levels) {
+    if (!levels || !levels.length) return 0;
+    let peak = 0;
+    for (let i = 0; i < levels.length; i++) if (levels[i] > peak) peak = levels[i];
+    const loud = Array.from(levels).filter((l) => l >= peak * 0.3).sort((a, b) => a - b);
+    return loud[Math.floor(loud.length / 2)] || 0;
+  }
+
+  return { createEndpointer, loudness, speechLevel, DEFAULTS };
 });
