@@ -356,6 +356,14 @@ function summaryKind(tokens) {
     /^(?:who owes what|kaun kitna|कौन कितना)/.test(s);
   if (everyone && /(?:^| )(?:paid|pay|diya|diye|jama|chukaya|दिया|दिए|जमा|चुकाया)(?: |$)/.test(s) && !/(?:owe|baa?ki|बाकी|due|dena|देना)/.test(s)) return 'allPaid';
   if (everyone && /(?:owe|owes|baa?ki|बाकी|kitna|कितना|how much|what|due|udhaa?r|उधार|deta|dena|देता|देना)/.test(s)) return 'all';
+  // "who has not paid for 30 days", "30 din se kisne nahi diya", "purana baaki kiska hai": old dues.
+  // "who hasn't paid": everyone who owes.
+  const who = /(?:^| )(?:who|whose|kisne|kiska|kiske|kaun|किसने|किसका|किसके|कौन)(?: |$)/.test(s);
+  const old = /(?:^| )(?:purana|puraana|old|पुराना|पुराने|long|while|months?|mahina|mahine|महीना|महीने)(?: |$)/.test(s) ||
+    /(?:^| )\d+ (?:days?|din|दिन)(?: |$)/.test(s);
+  const unpaid = /(?:not paid|hasnt paid|havent paid|nahi? diy[ae]|nahin diy[ae]|नहीं दिया|नहीं दिए)/.test(s);
+  if (who && old && (unpaid || /(?:baa?ki|बाकी|udhaa?r|उधार|owe|owes|due)/.test(s))) return 'overdue';
+  if (who && unpaid) return 'all';
   for (const [kind, patterns] of SHOP_QUESTIONS) {
     if (patterns.some(pattern => pattern.test(s))) return kind;
   }
