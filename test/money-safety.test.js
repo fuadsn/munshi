@@ -11,6 +11,20 @@ function book() {
   return ledger;
 }
 
+test('Sarvam’s उद्धार needs a recipient and explicit currency to mean credit', () => {
+  const ledger = book();
+  const before = ledger.snapshot();
+  for (const text of [
+    'इमरान को 200 उद्धार', 'इमरान ने ₹200 उद्धार', 'इमरान को ₹200 उद्धार?',
+    'इमरान को ₹200 उद्धार नहीं दिया', 'इमरान को ₹200 उद्धार कल देगा',
+  ]) {
+    handleUtterance({ text }, ledger);
+    assert.deepEqual(ledger.snapshot(), before, text);
+  }
+  assert.equal(handleUtterance({ text: 'इमरान को ₹200 उद्धार।' }, ledger).action, 'credit');
+  assert.equal(ledger.balanceOf('Imran'), 850);
+});
+
 test('future money and existing debts answer with the balance, even alongside entry words', () => {
   const ledger = book();
   const before = ledger.snapshot();

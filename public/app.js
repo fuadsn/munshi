@@ -15,19 +15,24 @@
     || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const isSafari = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
 
+  const STREAM_DEFAULT = false; // Opt in with ?speech=stream until tested on a real iPhone.
+
   /**
    * Which ear to use. Chrome and Edge (desktop and Android): the browser's own
    * recogniser, which hears the sentence as it is spoken. iOS, Safari, Firefox,
-   * Brave: record and send it to the server. `?speech=server|browser` overrides.
+   * Brave: record and send it to the server. `?speech=stream|server|browser` overrides.
    */
   function chooseSpeech() {
     let want = null;
     try { want = new URLSearchParams(window.location.search).get('speech'); } catch (_) { /* old browser */ }
     const ear = window.MunshiOfflineEar;
     if (ear && (want === 'offline' || (navigator.onLine === false && ear.status() === 'ready'))) return 'offline';
+    const stream = window.MunshiStreamEar && window.MunshiStreamEar.status() === 'ready';
+    if (want === 'stream' && stream) return 'stream';
     if (want === 'server' && state.serverSpeech) return 'server';
     if (want === 'browser' && SpeechRecognition) return 'browser';
     if (SpeechRecognition && !isBrave && !isIOS && !isSafari) return 'browser';
+    if (STREAM_DEFAULT && state.serverSpeech && stream) return 'stream';
     return state.serverSpeech ? 'server' : 'browser';
   }
 
@@ -190,6 +195,7 @@
   function renderLedger() {
     const ledger = state.ledger;
     if (!ledger) return;
+    warmStream();
     el.total.textContent = rupees(ledger.summary.totalOutstanding);
     el.totalSub.textContent = t('owingCount', ledger.summary.customersWithDues);
     el.undo.disabled = ledger.summary.entryCount === 0;
@@ -220,7 +226,7 @@
   // Shown up front when this browser cannot do voice input at all.
   function showVoiceSupportNotice() {
     let key = null;
-    if (state.speech !== 'server') key = !SpeechRecognition ? 'micUnsupported' : isBrave ? 'micBrave' : null;
+    if (state.speech !== 'server' && state.speech !== 'stream') key = !SpeechRecognition ? 'micUnsupported' : isBrave ? 'micBrave' : null;
     showNotice(key ? t(key) : '');
     if (key) el.typing.open = true;
   }
@@ -365,6 +371,18 @@
 
   function parsePartial(text) {
     try { return core() ? core().parse(text, {}) : null; } catch (_) { return null; }
+  }
+
+  function showPartial(words, frame) {
+    // The entry forms on the card while the sentence is still being spoken.
+    const balance = peekBalance(words, frame);
+    showCard(balance
+      ? { state: 'forming', name: balance.name, amount: balance.balance, type: null, live: words, why: (frame && frame.why) || [] }
+      : {
+        state: 'forming', live: words, why: (frame && frame.why) || [],
+        name: (frame && frame.name) || null, amount: (frame && frame.amount) || null, type: (frame && ENTRY_TYPES[frame.intent]) || null,
+      });
+    return balance;
   }
 
   // Everything an entry needs, and nothing that makes it doubtful. The amount
@@ -697,8 +715,7 @@
   }
 
   /**
-   * One spoken sentence, from either ear (the browser's recogniser or the
-   * offline one). Both feed it the same way:
+   * One spoken sentence from the browser, offline or streaming ear:
    *   const s = hearSentence('browser', stopEar);
    *   s.partial(text, isFinal, alternatives)  every partial, and the final words
    *   s.end(failed)                           the ear has stopped; true if anything was handled
@@ -792,9 +809,15 @@
       partial(words, isFinal, alternatives) {
         if (over || !words) return;
         if (turn.stages.speechStart === null) turn.stages.speechStart = now();
+        if (!done) showExchange(words, '', !isFinal);
+        // Stream previews never enter the text buffer used by the commit
+        // timers or end(). Even a complete entry can still be negated.
+        if (path === 'stream' && !isFinal) {
+          showPartial(words, parsePartial(words));
+          return;
+        }
         const changed = words !== text;
         if (changed) { text = words; heardAt = now(); }
-        if (!done) showExchange(words, '', !isFinal);
         if (isFinal) { settle(alternatives || [], true); return; }
         if (!changed) return;
         const frame = parsePartial(words);
@@ -812,14 +835,7 @@
           if (fast && !closed) wait = setTimeout(() => settle([], false), SETTLE_MS);
           return;
         }
-        // The entry forms on the card while the sentence is still being spoken.
-        const balance = peekBalance(words, frame);
-        showCard(balance
-          ? { state: 'forming', name: balance.name, amount: balance.balance, type: null, live: words, why: (frame && frame.why) || [] }
-          : {
-            state: 'forming', live: words, why: (frame && frame.why) || [],
-            name: (frame && frame.name) || null, amount: (frame && frame.amount) || null, type: (frame && ENTRY_TYPES[frame.intent]) || null,
-          });
+        const balance = showPartial(words, frame);
         if (closed || shared) return; // not a write yet: wait for the rest
         if (fast) wait = setTimeout(() => settle([], false), SETTLE_MS);
         else if ((complete && !useLocal()) || (balance && asksBalance(frame, words))) {
@@ -858,10 +874,20 @@
     }
   }
 
-  // The offline ear (ear-vosk.js) dressed as a browser recogniser, so the
-  // live card and the 250 ms commit below work on it unchanged.
-  function offlineRecognition() {
-    const ear = window.MunshiOfflineEar;
+  function earOptions() {
+    return { lang: state.lang, names: ((state.ledger && state.ledger.customers) || []).map(c => c.name) };
+  }
+
+  function warmStream() {
+    const ear = window.MunshiStreamEar;
+    if (!ear) return;
+    const wanted = state.speech === 'stream' && !document.hidden && navigator.onLine !== false;
+    ear.warm(wanted ? earOptions() : null);
+  }
+
+  // The offline ear (ear-vosk.js) or the streaming ear (ear-sarvam.js) dressed
+  // as a browser recogniser so both can use the live card and normal final handler.
+  function earRecognition(ear) {
     const rec = { start: null, stop: () => ear.stop(), abort: null };
     let ended = false;
     const result = (text, isFinal) => {
@@ -870,13 +896,20 @@
     const end = () => {
       if (ended) return;
       ended = true;
-      ear.stop();
+      (ear.cancel || ear.stop)();
       if (rec.onend) rec.onend();
     };
     rec.abort = end;
     rec.start = () => {
       ear.start({
-        names: ((state.ledger && state.ledger.customers) || []).map((c) => c.name),
+        ...earOptions(),
+        onFlush: warmStream,
+        onSession: (micStart, begin) => { if (rec.onsession) rec.onsession(micStart, begin); },
+        // The stream failed. The whole recording is ready for the batch path.
+        onFallback: (recording) => {
+          if (rec.onfallback) rec.onfallback(recording);
+          end();
+        },
         // A far voice never reaches the live card or the commit.
         onPartial: (text, { level } = {}) => { if (!isFarVoice(level)) { owner.heard = level; result(text, false); } },
         onFinal: (text, { level, confidence } = {}) => {
@@ -903,7 +936,7 @@
   }
 
   function startListening() {
-    if (!SpeechRecognition && state.speech !== 'offline') {
+    if (!SpeechRecognition && state.speech !== 'offline' && state.speech !== 'stream') {
       showNotice(t('micUnsupported'));
       el.typing.open = true;
       el.typeInput.focus();
@@ -914,20 +947,31 @@
     if (synth) synth.cancel();
     showNotice('');
 
-    const recognition = state.speech === 'offline' ? offlineRecognition() : new SpeechRecognition();
+    const recognition = state.speech === 'offline' ? earRecognition(window.MunshiOfflineEar)
+      : state.speech === 'stream' ? earRecognition(window.MunshiStreamEar) : new SpeechRecognition();
     recognition.lang = t('speech');
     recognition.interimResults = true;
     recognition.maxAlternatives = 4;
     recognition.continuous = false;
     let heardAnything = false;
     let failed = false;
+    const streaming = state.speech === 'stream';
     // Ending before the recogniser does: abort() drops what it still holds,
     // stop() lets it deliver a final result first.
-    const sentence = hearSentence('browser', (dropRest) => {
+    const sentence = hearSentence(streaming ? 'stream' : 'browser', (dropRest) => {
       try { if (dropRest) recognition.abort(); else recognition.stop(); } catch (_) { /* already stopped */ }
     });
     const { turn } = sentence;
 
+    recognition.onsession = (micStart, begin) => { turn.stages.micStart = micStart; turn.stages.sessionBegin = begin; };
+    // The stream gave up: nothing half-heard is written; the whole recording goes to /api/voice.
+    recognition.onfallback = ({ blob, spokeUntil }) => {
+      heardAnything = true;
+      turn.path = 'stream-batch';
+      turn.stages.speechEnd = now();
+      if (spokeUntil !== null) turn.stages.lastPartial = spokeUntil;
+      submitVoice(blob, null, spokeUntil, turn);
+    };
     recognition.onstart = () => { state.listening = true; renderMic(); showCard({ state: 'listening' }); };
     recognition.onspeechstart = () => { if (turn.stages.speechStart === null) turn.stages.speechStart = now(); };
     recognition.onresult = (event) => {
@@ -957,6 +1001,7 @@
       state.listening = false;
       state.recognition = null;
       if (!sentence.end(failed)) clearCard();
+      if (streaming) warmStream();
       // The recogniser can stop without a result or an error (silence, a tab
       // switch). Never leave the person looking at a mic that did nothing.
       if (!heardAnything && !failed) showNotice(t('micNoSpeech'));
@@ -1355,7 +1400,7 @@
       // The speech service failed. Say why, and fall back to the browser's own
       // speech recognition where there is one, so the mic keeps working.
       const reason = err.data && err.data.reason;
-      const canFallBack = Boolean(SpeechRecognition) && !isBrave;
+      const canFallBack = turn.path !== 'stream-batch' && Boolean(SpeechRecognition) && !isBrave;
       if (canFallBack) state.speech = 'browser';
       const specific = { invalid_key: 'speechKeyRejected', no_credit: 'speechNoCredit' }[reason];
       showNotice(`${t(specific || 'speechFailed')} ${t(canFallBack ? 'speechFallback' : 'speechTypeInstead')}`);
@@ -1396,7 +1441,10 @@
   el.mic.addEventListener('pointerdown', getReady);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && !state.recorder) releaseMic();
+    warmStream();
   });
+  window.addEventListener('offline', warmStream);
+  window.addEventListener('online', warmStream);
   el.langSwitch.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-lang]');
     if (button) setLanguage(button.dataset.lang);

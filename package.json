@@ -10,7 +10,8 @@
     "build:core": "node scripts/build-core.js",
     "build:model": "node scripts/fetch-model.js",
     "e2e:speed": "node test/e2e/speed.mjs",
-    "e2e:offline": "node test/e2e/offline.mjs"
+    "e2e:offline": "node test/e2e/offline.mjs",
+    "e2e:stream": "node test/e2e/stream.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -80,7 +80,7 @@ Things that make it work in a real shop:
  speaker ◀── speech synthesis ◀── reply in the same language
 ```
 
-- **Speech in** has two interchangeable sources, chosen automatically:
+- **Speech in** uses the browser or the server by default.
   - *Browser speech (default, no key).* The Web Speech API built into Chrome
     and Edge (`hi-IN`, `en-IN`). Nothing is installed.
   - *Server speech (optional).* If `SARVAM_API_KEY` is set, the page records the
@@ -89,6 +89,14 @@ Things that make it work in a real shop:
     Firefox and Safari. The names already in the ledger are passed along as key
     terms so they are heard correctly. If Sarvam fails, Munshi says why and
     falls back to browser speech, then to typing.
+  - *Streaming speech (experimental).* Open `/?speech=stream` to try it.
+    The page opens one spare socket through the Cloudflare relay and sends
+    customer names as recognition hints when it connects. Microphone audio
+    starts on tap. Munshi asks Sarvam for a final at the first clear pause
+    and waits for the local detector to confirm the end. If speech resumes
+    or the final is missing 1.5 seconds after confirmation, the entire WAV
+    goes to `/api/voice`. That fallback needs the server's `SARVAM_API_KEY`.
+    Streaming stays opt-in pending a real iPhone test.
 - **Fast replies, but never half a sentence.** Waiting is what makes a voice
   app feel broken, and answering a sentence that was cut short is worse. With
   server speech:
@@ -185,14 +193,37 @@ against a local stand-in for the Sarvam API, and the end-of-speech detector
 (quiet rooms, steady noise, pauses in mid-sentence, taps, breaths, quiet
 voices).
 
+### Streaming in Chrome
+
+With a running Chrome DevTools endpoint at `http://127.0.0.1:9333` (or
+`MUNSHI_CDP`), use a recent Node with built-in WebSocket support. The harness
+opens and closes its own target and serves the stateless app on a temporary
+loopback port. It reads the 20 WAVs in `test/e2e/.audio/`. On macOS,
+`node test/e2e/audio.mjs` generates missing fixtures with Lekha and Rishi.
+
+```sh
+npm run e2e:stream
+MUNSHI_STREAM_TYPE=balanced npm run e2e:stream
+node test/e2e/stream-fallback.mjs
+```
+
+The first two runs send synthetic audio to the live relay. Each row compares
+the stored ledger with the expected change. A warm socket received
+`session.begin` before the tap. Write latency starts at the last nonzero
+sample and excludes questions and other turns without a write. Wrong entries
+fail the run. Misses are listed separately. The fallback test uses local
+stand-ins for both speech services and checks that a late final cannot turn a
+negation into a credit.
+
 ## Known limits
 
-- Without a Sarvam key, voice input needs a browser with a working Web Speech
+- Without a Sarvam key, the default voice path needs a working Web Speech
   API: Chrome or Edge on desktop and Android. Firefox has none, and Brave has
   the API but no speech service behind it, so Munshi says so and offers typing.
-- Both speech sources need internet. Browser speech sends audio to the browser
-  vendor's service. Server speech sends each recording through Munshi's server
-  to Sarvam. Munshi itself stores no audio.
+- Browser speech sends audio to the browser vendor's service. Server speech
+  sends recordings through Munshi's server to Sarvam. Streaming sends audio
+  through the Cloudflare relay to Sarvam. These paths need internet access.
+  Munshi itself stores no audio.
 - A spoken sentence is limited to 12 seconds.
 - The end-of-speech detector is tuned on synthesised voices with added noise,
   taps and breaths, not yet on recordings from real shops. A pause longer than

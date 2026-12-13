@@ -347,6 +347,11 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const name = found ? found.name : null;
   const role = found ? found.role : null;
 
+  // Sarvam hears Hinglish "udhaar" as उद्धार. Only accept the homophone
+  // at the end of a directed money phrase, e.g. "रमेश को ₹200 उद्धार".
+  const spokenCredit = last === 'उद्धार' && role === 'recipient' && amount && amount.nearCurrency &&
+    tokens.slice(amount.end + 1, -1).every(t => L.matches(L.CURRENCY, t));
+
   let intent = null;
   let full = false;
   const sentence = tokens.join(' ');
@@ -401,7 +406,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     intent = customerOwes ? INTENTS.CREDIT : timing.future ? INTENTS.BALANCE : null;
   } else if (hasEntry(L.PAY_STRONG) || cameIn) {
     intent = INTENTS.PAYMENT;
-  } else if (hasEntry(L.CREDIT_STRONG)) {
+  } else if (hasEntry(L.CREDIT_STRONG) || spokenCredit) {
     intent = INTENTS.CREDIT;
   } else if (hasEntry(L.TAKE)) {
     // "Ramesh took 200 of goods" is credit, "took 100 from Ramesh" is a payment.
