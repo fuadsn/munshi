@@ -63,6 +63,10 @@ const TEMPLATES = {
     badAmount: () => 'यह रकम सही नहीं लग रही। रकम दोबारा बोलिए।',
     negated: () => 'मैंने कुछ नहीं लिखा। जो हुआ वह बोलिए, जैसे: रमेश ने 100 रुपये दिए।',
     unknown: () => 'समझ नहीं आया। ऐसे बोलिए: रमेश को 200 रुपये उधार।',
+    remind: ({ name, balance }) => `${name} का ${money(balance)} रुपये बाकी है। याद दिलाने के लिए WhatsApp पर भेजें दबाइए।`,
+    remindShort: ({ name, balance }) => `${name}, ${money(balance)} बाकी। WhatsApp पर भेजें।`,
+    remindNothing: ({ name, balance }) =>
+      `${balance < 0 ? `${name} के ${money(-balance)} रुपये एडवांस जमा हैं` : `${name} का कोई बाकी नहीं है`}, याद दिलाने को कुछ नहीं।`,
     help: () => 'आप बोल सकते हैं: रमेश को 200 रुपये उधार। रमेश ने 100 रुपये दिए। रमेश ने पूरा पैसा दे दिया। रमेश का कितना बाकी है। या, पिछली एंट्री हटाओ।',
   },
   en: {
@@ -102,6 +106,10 @@ const TEMPLATES = {
     badAmount: () => 'That amount does not look right. Please say the amount again.',
     negated: () => 'I did not write anything. Tell me what did happen, for example: Ramesh paid 100 rupees.',
     unknown: () => 'Sorry, I did not get that. Try: Ramesh took 200 rupees on credit.',
+    remind: ({ name, balance }) => `${name} owes ${money(balance)} rupees. Tap Send on WhatsApp to remind them.`,
+    remindShort: ({ name, balance }) => `${name}, ${money(balance)} due. Send on WhatsApp.`,
+    remindNothing: ({ name, balance }) =>
+      `${balance < 0 ? `${name} has ${money(-balance)} rupees in advance` : `${name} owes nothing`}, so there is nothing to remind them about.`,
     help: () => 'You can say: Ramesh took 200 rupees on credit. Ramesh paid 100 rupees. Ramesh paid in full. How much does Ramesh owe? Or, undo the last entry.',
   },
 };
@@ -121,4 +129,13 @@ function shortReply(lang, { name, amount, type, balance }) {
   return en ? `${name}, ${money(amount)}${paid}. ${left}` : `${name}, ${money(amount)}${paid}। ${left}`;
 }
 
-module.exports = { reply, shortReply, money, LANGS };
+/** The WhatsApp message itself: written, not spoken, so it uses ₹ and commas. */
+function reminderText(lang, { name, balance, shop }) {
+  const due = `₹${Number(balance).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const sign = shop ? ` — ${shop}` : '';
+  return lang === 'en'
+    ? `Hello ${name}, ${due} is due on your account.${sign}`
+    : `नमस्ते ${name} जी, आपके खाते में ${due} बाकी है।${sign}`;
+}
+
+module.exports = { reply, shortReply, reminderText, money, LANGS };

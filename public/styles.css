@@ -239,6 +239,13 @@ button { cursor: pointer; touch-action: manipulation; }
 .mc[data-state="asking"] .mc-question::before { content: "? "; color: var(--brand); }
 .mc[data-state="answer"] { border-color: var(--brand); }
 .mc[data-state="answer"] .mc-status { color: var(--brand); }
+.mc[data-state="remind"] { border-color: var(--paid); }
+.mc[data-state="remind"] .mc-status { color: var(--paid); }
+.mc-send {
+  display: block; padding: 14px 18px; border-radius: 14px; background: var(--paid); color: var(--card);
+  font-size: 1.3rem; font-weight: 800; text-align: center; text-decoration: none;
+}
+.mc-send:active { filter: brightness(0.92); }
 .mc[data-state="error"] { border-color: var(--credit); }
 .mc[data-state="error"] .mc-status { color: var(--credit); }
 

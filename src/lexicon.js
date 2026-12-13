@@ -70,7 +70,7 @@ const PAY_STRONG = wordClass(
 // (finale spec 4): "Ramesh ko 200 karza" asks "udhaar ya jama?", the answer is
 // remembered in the ledger's memory.words, and the next "karza" needs no question.
 const CREDIT_STRONG = wordClass(
-  'udhaar udhar udhari udhaari credit loan उधार उधारी क्रेडिट लोन',
+  'udhaar udhar udhari udhaari credit loan loans borrowed borrow borrows borrowing उधार उधारी क्रेडिट लोन',
   ['കടം', 'കടമ', 'പറ്റ്', 'പറ്റിൽ', 'പറ്റില'],
 );
 
@@ -90,7 +90,11 @@ const DONE_AFTER_STEM = wordClass(
 // ---- money that is still to come: "Ramesh has to give me 100", "रमेश ने 100 रुपये देने हैं" ----
 // These describe a debt, not a payment, however much they talk about paying.
 const LATER_WORD = wordClass('should must will shall gonna gotta ll');
-const LATER_BEFORE_TO = wordClass('has have had needs need got supposed going yet still ought');
+const LATER_BEFORE_TO = wordClass('has have had needs need got supposed going yet still ought promised promise promises');
+// "de jayega" (will come and give): giving that has not happened yet.
+const WILL_GO = wordClass('jayega jaayega jaega jayegi jaayegi jaegi jayenge jaenge जाएगा जायेगा जाएगी जायेगी जाएंगे जायेंगे');
+// Promise words: a promise to pay writes nothing.
+const PROMISE = wordClass('promised promise promises vaada vada waada wada वादा');
 const HINDI_TO_GIVE = wordClass(
   'dena dene deni chukana chukane lautana lautane bharna bharne ' +
   'देना देने देनी चुकाना चुकाने लौटाना लौटाने भरना भरने',
@@ -169,6 +173,11 @@ const CORRECTION_PAIRS = new Set(['nahi nahi', 'nahin nahin', 'नहीं न�
 const CORRECTION_WORDS = wordClass('sorry matlab मतलब सॉरी सारी');
 const CORRECTION_WEAK = wordClass('nahi nahin no नहीं');
 
+// "Ramesh ko yaad dilao", "remind Ramesh": a payment reminder. Never money.
+const REMIND = wordClass(
+  'remind reminds reminder reminders tagada tagaada yaad yad याद रिमाइंड रिमाइंडर तगादा',
+);
+
 // "galat" / "wrong" right after an entry takes that entry back.
 const REVERSE = wordClass('galat galti wrong mistake गलत गलती');
 
@@ -190,6 +199,7 @@ const STOPWORDS = wordClass(
   'to from for by with and or but please pls kindly write record put enter entry entries account ledger khata ' +
   'book his her their him he she they it its this that these those more worth goods items item stuff things ' +
   'today yesterday now just again last previous latest recent tell show say much many money amount cash ' +
+  'shaam sham subah subha raat dopahar शाम सुबह रात दोपहर ' +
   'towards against as new customer shop okay ok hey hello hi back up down out off them will can could should ' +
   'would there here yes no not so then also too only still name named called one mr mrs sir madam some ' +
   'whom which maximum max least t m d ll ve re tomorrow later soon ' +
@@ -211,6 +221,9 @@ const STOPWORDS = wordClass(
   'yaar arre arey achha accha acha matlab bas parso baad mujhe mujhko mujhse hume humein hamein hamko humko mai hum ' +
   'naya nayi milakar milake jodkar jodke kuch thoda thode sirf bhi wapis diya hua hue ho gaya gayi gaye raha rahi rahe aa ' +
   'kiya kiye karke kardiya kardo dijiye lijiye ' +
+  // the verbs around a reminder: "yaad dilao", "reminder bhejo", "send a reminder about"
+  'dila dilao dilaao dilado dilana dilaana dilaiye dilwao bhejo bhejdo bhejna bhejiye send about rakhna rakhiye ' +
+  'दिला दिलाओ दिलादो दिलाना दिलाइए भेजो भेजदो भेजना भेजिए ' +
   // Hindi, Devanagari
   'को ने का की के से में मे मैं पर पे है हैं था थी थे हो होगा हुआ हुई कर करो करना करदो किया किए ' +
   'दीजिए देना बताओ बता बताइए दिखाओ दिखा आज कल अभी फिर और भी ये यह वो वह इस उस इसका उसका उनका इनका ' +
@@ -235,5 +248,5 @@ module.exports = {
   QUESTION_START, REQUEST_START, NEGATION,
   LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,
   HINDI_WILL_RECEIVE, RECEIVE, PAID_ALREADY, FIRST_PERSON, MARKERS, STOPWORDS,
-  UNIT, AND, CORRECTION_PAIRS, CORRECTION_WORDS, CORRECTION_WEAK, REVERSE,
+  UNIT, AND, CORRECTION_PAIRS, CORRECTION_WORDS, CORRECTION_WEAK, REVERSE, REMIND, WILL_GO, PROMISE,
 };

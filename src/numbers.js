@@ -91,7 +91,7 @@ const FRACTION = table([
 // Words that shift the number after them: "saadhe teen sau" = 350,
 // "sava do sau" = 225, "sava sau" = 125, "paune do sau" = 175.
 const OFFSET = table([
-  ['saadhe sadhe sarhe साढ़े', 0.5],
+  ['saadhe sadhe sarhe saade sade saarhe साढ़े साड़े', 0.5],
   ['sava sawa सवा', 0.25],
   ['paune pone paune पौने', -0.25],
 ]);
@@ -117,12 +117,18 @@ function readNumberWords(tokens, start) {
   let sawWord = false;
   let sawMultiplier = false;
   let onlyAmbiguous = true;
+  let words = 0;
   let i = start;
 
   for (; i < tokens.length; i++) {
     const t = tokens[i];
     if (ADDITIVE.has(t)) {
-      current += ADDITIVE.get(t);
+      const v = ADDITIVE.get(t);
+      // "two fifty" = 250, "three seventy five" = 375: a word for 1-9, then
+      // one for 10-99, with no "hundred" said.
+      if (words === 1 && !sawMultiplier && current >= 1 && current <= 9 && v >= 10 && v <= 99) current = current * 100 + v;
+      else current += v;
+      words += 1;
       sawWord = true;
       if (!AMBIGUOUS.has(t)) onlyAmbiguous = false;
     } else if (MULTIPLIER.has(t)) {

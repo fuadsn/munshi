@@ -246,7 +246,8 @@
 
   // Run the engine here and keep its ledger. Throws if core.js fails, before anything is kept.
   function runLocal(input) {
-    const out = core().handle({ lang: state.lang, pending: state.pending, ...input }, state.store);
+    // The shop's name signs a payment reminder.
+    const out = core().handle({ lang: state.lang, pending: state.pending, shopName: el.shopName.textContent, ...input }, state.store);
     const result = out.result; // carries `ledger` (the snapshot), like /api/utterance
     if (!result || !result.ledger || !out.ledgerData) throw new Error('core.js returned no ledger');
     state.rev += 1;
@@ -372,6 +373,9 @@
       }
       return;
     }
+    // "Ramesh ko yaad dilao": the message and a WhatsApp link to tap. Nothing was written: no tick, no grace window.
+    const r = result.reminder;
+    if (r) { showCard({ ...base, state: 'remind', question: r.text, name: r.name, amount: r.balance, type: null, reminder: r }); return; }
     const customer = result.action === 'balance' && state.ledger
       && state.ledger.customers.find((c) => c.name === result.focus);
     // An answer, not an entry: never 'final', whose card carries an undo button.

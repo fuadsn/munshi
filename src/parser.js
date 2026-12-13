@@ -22,13 +22,14 @@ const INTENTS = Object.freeze({
   TOTAL: 'TOTAL',
   UNDO: 'UNDO',
   HELP: 'HELP',
+  REMIND: 'REMIND',
 });
 
 const KEYWORD_CLASSES = [
-  L.CURRENCY, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
+  L.CURRENCY, L.REMIND, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
-  L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT,
+  L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE,
 ];
 
 // For `why`: the words that can decide each intent, strongest first.
@@ -40,8 +41,11 @@ const DECIDERS = {
   TOTAL: [L.TOTAL, L.QUESTION, L.BALANCE],
   UNDO: [L.UNDO],
   HELP: [L.HELP],
+  REMIND: [L.REMIND],
 };
-const INTENT_LABEL = { CREDIT: 'credit', PAYMENT: 'payment', BALANCE: 'balance', TOTAL: 'total', UNDO: 'undo', HELP: 'help' };
+const INTENT_LABEL = {
+  CREDIT: 'credit', PAYMENT: 'payment', BALANCE: 'balance', TOTAL: 'total', UNDO: 'undo', HELP: 'help', REMIND: 'reminder',
+};
 
 // Ways of saying "paid everything" that no single word carries.
 const SETTLE_PHRASES = [
@@ -118,6 +122,10 @@ function findName(tokens, amount) {
     runs.push({ start: i, end: j });
     i = j;
   }
+  // "1,200 worth of groceries", "2 bags of rice": goods, never a customer.
+  const goodsOf = (r) => tokens[r.start - 1] === 'of' && (tokens[r.start - 2] === 'worth' ||
+    isDigits(tokens[r.start - 2] || '') || L.matches(L.UNIT, tokens[r.start - 2]) || L.matches(L.CURRENCY, tokens[r.start - 2]));
+  for (let k = runs.length - 1; k >= 0; k--) if (goodsOf(runs[k])) runs.splice(k, 1);
   if (!runs.length) return null;
 
   const M = L.MARKERS;
@@ -185,6 +193,7 @@ function moneyStillToCome(tokens) {
     // "likh dena" is a request; "dene hain" is an obligation.
     if (L.matches(L.HINDI_TO_GIVE, t) && followedByAux) return 'give';
     if (L.matches(L.HINDI_WILL_GIVE, t)) return 'give';
+    if (L.matches(L.GIVE, t) && L.matches(L.WILL_GO, tokens[i + 1])) return 'give'; // "de jayega"
   }
 
   const english = tokens.some((t, i) =>
@@ -264,8 +273,10 @@ function parseUtterance(text, opts = {}) {
 }
 
 function parseTokens(tokens, opts, endsAsQuestion) {
+  // "Suresh ne 100 diye kya": a sentence-final "kya" asks, even with no "?".
   const isQuestion = L.matches(L.QUESTION_START, tokens[0]) ||
-    (endsAsQuestion && !L.matches(L.REQUEST_START, tokens[0]));
+    (endsAsQuestion && !L.matches(L.REQUEST_START, tokens[0])) ||
+    (tokens.length > 1 && (tokens[tokens.length - 1] === 'kya' || tokens[tokens.length - 1] === 'क्या'));
   const has = (cls) => tokens.some((t) => L.matches(cls, t));
   const indexOf = (cls) => tokens.findIndex((t) => L.matches(cls, t));
 
@@ -350,23 +361,39 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     full = false;
   }
 
+  // "Ramesh ko yaad dilao", "Ramesh ko 500 ka reminder bhejo": a reminder
+  // outranks every money word in the sentence, so it can never write money.
+  // ("yaad rakhna" is "remember", not a reminder.)
+  if (tokens.some((t, i) => L.matches(L.REMIND, t) && !/^(rakh|रख)/.test(tokens[i + 1] || ''))) {
+    intent = INTENTS.REMIND;
+    full = false;
+  }
+
   // Money gate: things that make a single entry a guess.
   const conflicts = [];
   const unitAt = tokens.findIndex((t, i) => i > 0 && L.matches(L.UNIT, t) &&
     (isDigits(tokens[i - 1]) || isNumberWord(tokens[i - 1])));
-  if (unitAt !== -1 && !(amount && amount.nearCurrency)) conflicts.push('quantity');
+  // "2 kilo 80 rupaye kilo ke hisaab se": 80 is a price per kilo. The total is
+  // read back as quantity x price, never written as it stands.
+  const perUnit = Boolean(amount) && tokens.slice(amount.end + 1).some((t) => L.matches(L.UNIT, t));
+  if (unitAt !== -1 && (perUnit || !(amount && amount.nearCurrency))) conflicts.push('quantity');
   if (amount && amount.groups > 1) conflicts.push('two_amounts');
   if (found && found.paired) conflicts.push('two_names');
 
-  const value = amount ? Math.round(amount.value * 100) / 100 : null;
+  let value = amount ? Math.round(amount.value * 100) / 100 : null;
+  const quantity = perUnit && unitAt !== -1 && unitAt < amount.start && isDigits(tokens[unitAt - 1])
+    ? Number(tokens[unitAt - 1]) : null;
+  const unitPrice = value;
+  if (quantity) value = Math.round(quantity * unitPrice * 100) / 100;
   const why = [];
   if (intent) {
     const word = (DECIDERS[intent] || []).map((cls) => tokens.find((t) => L.matches(cls, t))).find(Boolean);
     why.push(word ? `'${word}' → ${INTENT_LABEL[intent]}` : `→ ${INTENT_LABEL[intent]}`);
   }
   if (name) why.push(`'${name}' → name`);
-  if (amount) why.push(`'${tokens.slice(amount.start, amount.end + 1).join(' ')}' → ${value}`);
-  if (unitAt !== -1) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' → quantity, not money`);
+  if (amount) why.push(`'${tokens.slice(amount.start, amount.end + 1).join(' ')}' → ${quantity ? unitPrice : value}`);
+  if (quantity) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' × ${unitPrice} → ${value}, read back`);
+  else if (unitAt !== -1) why.push(`'${tokens[unitAt - 1]} ${tokens[unitAt]}' → quantity, not money`);
   if (conflicts.includes('two_amounts')) why.push('two amounts heard');
   if (conflicts.includes('two_names')) why.push('two names heard');
 
@@ -379,7 +406,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     // "kal Ramesh 200 dega": a promise to pay, read as a debt but checked
     // before writing, because nothing was taken today.
     promise: intent === INTENTS.CREDIT && later === 'give' && !has(L.TAKE) && !has(L.CREDIT_WEAK) &&
-      (has(L.HINDI_WILL_GIVE) || has(L.LATER_WORD)),
+      (has(L.HINDI_WILL_GIVE) || has(L.LATER_WORD) || has(L.WILL_GO) || has(L.PROMISE)),
     isQuestion,
     asksTotal: has(L.TOTAL),
     newAccount: has(L.NEW_ACCOUNT),

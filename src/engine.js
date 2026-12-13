@@ -13,7 +13,7 @@
  */
 
 const { parseUtterance, INTENTS } = require('./parser');
-const { reply, shortReply, LANGS } = require('./replies');
+const { reply, shortReply, reminderText, LANGS } = require('./replies');
 const { Ledger } = require('./store');
 const { nameForReply } = require('./translit');
 
@@ -26,7 +26,9 @@ const RECENT_MS = 5 * 60 * 1000;
 // ponytail: fixed 20 s window; tune with real shop timings.
 const REPEAT_MS = 20 * 1000;
 
-const CONFIRMABLE = new Set([INTENTS.CREDIT, INTENTS.PAYMENT, INTENTS.BALANCE]);
+const CONFIRMABLE = new Set([INTENTS.CREDIT, INTENTS.PAYMENT, INTENTS.BALANCE, INTENTS.REMIND]);
+// The server's placeholder shop name: a reminder signed "My Shop" is worse than none.
+const PLACEHOLDER_SHOP = 'My Shop';
 
 function cleanPending(pending) {
   if (!pending || typeof pending !== 'object') return null;
@@ -72,7 +74,7 @@ function mergeWithPending(frame, pending) {
 
 function completeness(frame) {
   if (ENTRY_INTENTS.has(frame.intent)) return frame.name && (frame.amount || frame.full) ? 3 : 2;
-  if (frame.intent === INTENTS.BALANCE) return frame.name ? 3 : 2;
+  if (frame.intent === INTENTS.BALANCE || frame.intent === INTENTS.REMIND) return frame.name ? 3 : 2;
   if (frame.intent) return 3;
   if (frame.name && frame.amount) return 2;
   return frame.name || frame.amount ? 1 : 0;
@@ -166,7 +168,10 @@ function handleUtterance(input, ledger) {
     focus: extra.focus || null,
     // Routine entry to a known account: "Ramesh, 200. Kul 650." (`reply` keeps the full read-back.)
     short: ['credit', 'payment', 'corrected'].includes(action) && !data.isNew
-      ? shortReply(lang, spoken({ ...data, type: data.type || action })) : null,
+      ? shortReply(lang, spoken({ ...data, type: data.type || action }))
+      : action === 'remind' ? reply(lang, 'remindShort', spoken(data)) : null,
+    // { name, balance, text, url }: a WhatsApp message for the shopkeeper to send.
+    reminder: extra.reminder || null,
     why,
     learned,
   });
@@ -295,6 +300,21 @@ function handleUtterance(input, ledger) {
     });
   }
 
+  // "Ramesh ko yaad dilao": a WhatsApp message to send. Nothing is ever written.
+  // Unknown names are handled like a balance question.
+  if (intent === INTENTS.REMIND) {
+    if (!name) return done('ask', 'askName', {}, { heard, pending: { intent, ask: 'name' } });
+    if (!account) return nearMiss ? askWhichAccount(intent) : notFound();
+    const balance = ledger.balanceOf(account.name);
+    if (balance <= 0) return done('balance', 'remindNothing', { name: account.name, balance }, { heard, focus: account.name });
+    const shop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60) : '';
+    const text = reminderText(lang, {
+      name: nameForReply(account.name, lang), balance, shop: shop === PLACEHOLDER_SHOP ? '' : shop,
+    });
+    const reminder = { name: account.name, balance, text, url: `https://wa.me/?text=${encodeURIComponent(text)}` };
+    return done('remind', 'remind', { name: account.name, balance }, { heard, focus: account.name, reminder });
+  }
+
   // "nahi nahi 300" / "sorry, jama" straight after an entry: fix that entry.
   // Only the newest entry, only if recent, and never another customer's.
   if (!pending && frame.correction && frame.correction.last && !frame.negated) {
@@ -338,6 +358,14 @@ function handleUtterance(input, ledger) {
     // "Ramesh ne paise nahi diye": nothing happened, so nothing is written.
     if (frame.negated) return done('negated', 'negated', {}, { heard });
 
+    // "kal Ramesh 200 dega", "Suresh promised to pay 250": a promise moves no
+    // money today. Answer with what is owed; write nothing.
+    if (frame.promise) {
+      why.push('a promise to pay later: nothing written');
+      if (account) return done('balance', 'balance', { name: account.name, balance: ledger.balanceOf(account.name) }, { heard, focus: account.name });
+      return name ? notFound() : total();
+    }
+
     if (!name) return done('ask', 'askName', {}, { heard, pending: { intent, amount, ask: 'name' } });
 
     // A payment from someone who is not in the book is far more likely a
@@ -359,16 +387,14 @@ function handleUtterance(input, ledger) {
 
     // Read back before writing when: "2 kilo chawal 200 ka" (check the money,
     // not the kilos); an amount far above this customer's usual; the same
-    // entry again seconds later; "kal 200 dega" (a promise, nothing taken);
-    // or the recogniser's guesses disagree.
+    // entry again seconds later; or the recogniser's guesses disagree.
     const who = account ? account.name : name;
     const type = intent === INTENTS.CREDIT ? 'credit' : 'payment';
     const unusual = account && !frame.full && ledger.unusualAmount(account.key, amount);
     const repeat = account && ledger.repeats(account.key, type, amount, heard, REPEAT_MS);
-    if (!frame.checked && (conflicts.includes('quantity') || unusual || repeat || frame.promise || frame.unsure)) {
+    if (!frame.checked && (conflicts.includes('quantity') || unusual || repeat || frame.unsure)) {
       if (unusual) why.push(`${amount} is far above ${who}'s usual → read back first`);
       if (repeat) why.push('same entry was written seconds ago → asked before writing it twice');
-      if (frame.promise) why.push('a promise to pay later, nothing taken today → read back first');
       return done('ask', repeat ? 'confirmRepeat' : 'confirmEntry', { name: who, amount, intent }, {
         heard, pending: { ask: 'entry', intent, name: who, amount, newAccount: frame.newAccount === true },
       });

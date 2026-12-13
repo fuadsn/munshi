@@ -174,7 +174,8 @@ function createApp(options) {
       if (pathname === '/api/utterance' && req.method === 'POST') {
         const body = await readJson(req);
         const ledger = ledgerFor(body);
-        const result = handleUtterance(body, ledger);
+        // The shop's name signs a payment reminder.
+        const result = handleUtterance({ ...body, shopName: SHOP_NAME }, ledger);
         return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot() }));
       }
 
@@ -225,7 +226,7 @@ function createApp(options) {
         if (body.dryRun && !stateless) {
           return sendJson(res, 200, withStorage(ledger, { ok: true, dryRun: true, heard: heard.transcript, timing }));
         }
-        const result = handleUtterance({ text: heard.transcript, lang, pending: body.pending }, ledger);
+        const result = handleUtterance({ text: heard.transcript, lang, pending: body.pending, shopName: SHOP_NAME }, ledger);
         return sendJson(res, 200, withStorage(ledger, { ...result, ledger: ledger.snapshot(), timing }));
       }
 

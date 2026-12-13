@@ -1,6 +1,6 @@
 /* The big entry card: the entry forms as you speak, then it is written.
  * window.MunshiCard = { render(container, model), tick(), clear(container) }
- * model = { state ('listening' | 'forming' | 'provisional' | 'final' | 'asking' | 'answer' | 'error'), name, amount, type, why, timingMs, learned, question, live, graceMs? }
+ * model = { state ('listening' | 'forming' | 'provisional' | 'final' | 'asking' | 'answer' | 'remind' | 'error'), name, amount, type, why, timingMs, learned, question, live, graceMs?, reminder? }
  * The undo button is <button data-action="undo">; app.js listens for it on the container. */
 (function () {
   'use strict';
@@ -11,12 +11,14 @@
       final: '✓ खाते में लिखा', asking: 'एक सवाल', answer: 'बाकी', error: 'समझ नहीं आया',
       timing: (ms) => `सुना → लिखा ${ms} ms`, learned: 'सीखा', undo: 'वापस लें',
       errorText: 'माइक दबाकर दोबारा बोलिए।', credit: 'उधार', payment: 'जमा',
+      remind: 'याद दिलाएं', send: 'WhatsApp पर भेजें',
     },
     en: {
       listening: 'Listening…', forming: 'Listening…', provisional: 'Writing · say it again to change',
       final: '✓ Written', asking: 'Quick question', answer: 'Balance', error: "Didn't catch that",
       timing: (ms) => `heard → written ${ms} ms`, learned: 'learned', undo: 'Undo',
       errorText: 'Tap the mic and say it again.', credit: 'Credit', payment: 'Payment',
+      remind: 'Reminder', send: 'Send on WhatsApp',
     },
   };
   const DEFAULT_GRACE_MS = 3000; // ponytail: guess until app.js passes model.graceMs
@@ -42,7 +44,7 @@
       status: el('span', 'mc-status'), time: el('span', 'mc-time'), learned: el('span', 'mc-learned'),
       live: el('p', 'mc-live'), name: el('span', 'mc-name'), type: el('span', 'mc-type'),
       amount: el('p', 'mc-amount'), question: el('p', 'mc-question'), why: el('p', 'mc-why'),
-      grace: el('div', 'mc-grace'), undo: el('button', 'mc-undo'),
+      grace: el('div', 'mc-grace'), undo: el('button', 'mc-undo'), send: el('a', 'mc-send'),
     };
     const top = el('div', 'mc-top');
     top.append(parts.status, parts.time, parts.learned);
@@ -51,8 +53,11 @@
     parts.grace.append(el('i', 'mc-grace-fill'));
     parts.undo.type = 'button';
     parts.undo.dataset.action = 'undo';
+    // A real link the shopkeeper taps: browsers block pop-ups no tap started.
+    parts.send.target = '_blank';
+    parts.send.rel = 'noopener';
     container.classList.add('mc');
-    container.replaceChildren(top, parts.live, who, parts.amount, parts.question, parts.why, parts.grace, parts.undo);
+    container.replaceChildren(top, parts.live, who, parts.amount, parts.question, parts.send, parts.why, parts.grace, parts.undo);
     return parts;
   }
 
@@ -87,7 +92,7 @@
     parts.amount.classList.toggle('is-ghost', model.amount == null);
     parts.amount.hidden = !(hasEntry || state === 'forming');
 
-    const question = state === 'asking' || state === 'answer' ? model.question : state === 'error' ? (model.question || w.errorText) : '';
+    const question = state === 'asking' || state === 'answer' || state === 'remind' ? model.question : state === 'error' ? (model.question || w.errorText) : '';
     set(parts.question, question);
     set(parts.why, Array.isArray(model.why) ? model.why.slice(0, 3).join(' · ') : '');
 
@@ -105,6 +110,9 @@
       fill.style.animation = '';
     }
     set(parts.undo, written ? w.undo : '');
+    const url = state === 'remind' && model.reminder && String(model.reminder.url || '');
+    if (url && url.startsWith('https://wa.me/')) parts.send.href = url; else parts.send.removeAttribute('href');
+    set(parts.send, parts.send.hasAttribute('href') ? w.send : '');
     if (before !== state) {
       container.classList.remove('mc-enter');
       void container.offsetWidth;
