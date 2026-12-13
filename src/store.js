@@ -14,6 +14,7 @@ const { nameKey, latinName, levenshtein } = require('./translit');
 const { normalizeText } = require('./normalize');
 
 const MAX_AMOUNT_RUPEES = 1000000;
+const ENTRY_TYPES = new Set(['credit', 'payment', 'opening']);
 const toPaise = (rupees) => Math.round(rupees * 100);
 const toRupees = (paise) => paise / 100;
 
@@ -93,7 +94,7 @@ class Ledger {
     this.entries = [];
     for (const e of data.entries) {
       const ok = e && Number.isInteger(e.id) && e.id > 0 && this.customers.has(e.key) &&
-        (e.type === 'credit' || e.type === 'payment') &&
+        ENTRY_TYPES.has(e.type) &&
         Number.isInteger(e.paise) && e.paise > 0 && e.paise <= toPaise(MAX_AMOUNT_RUPEES);
       if (!ok) continue;
       this.entries.push({ id: e.id, key: e.key, type: e.type, paise: e.paise, heard: text(e.heard, 200), lang: text(e.lang, 5), at: text(e.at, 40) });
@@ -239,7 +240,7 @@ class Ledger {
     let sum = 0;
     for (const e of this.entries) {
       if (e.key !== key) continue;
-      sum += e.type === 'credit' ? e.paise : -e.paise;
+      sum += e.type === 'payment' ? -e.paise : e.paise;
     }
     return sum;
   }
@@ -249,12 +250,23 @@ class Ledger {
     return c ? toRupees(this.balancePaise(c.key)) : null;
   }
 
+  // Keep the customer-facing statement in posting order. Never pass
+  // dictated notes or another customer's details to a reminder.
+  statement(key) {
+    const rows = [];
+    for (let i = this.entries.length - 1; i >= 0 && rows.length < 3; i--) {
+      const e = this.entries[i];
+      if (e.key === key) rows.push({ at: e.at, amount: toRupees(e.paise), type: e.type });
+    }
+    return rows.reverse();
+  }
+
   static validAmount(amount) {
     return typeof amount === 'number' && Number.isFinite(amount) && amount > 0 && amount <= MAX_AMOUNT_RUPEES;
   }
 
   addEntry({ name, type, amount, heard = '', lang = 'hi', at = null }, persist = true) {
-    if (type !== 'credit' && type !== 'payment') throw new Error(`unknown entry type: ${type}`);
+    if (!ENTRY_TYPES.has(type)) throw new Error(`unknown entry type: ${type}`);
     if (!Ledger.validAmount(amount)) throw new Error(`invalid amount: ${amount}`);
     const key = Ledger.keyFor(name);
     if (!key) throw new Error('a customer name is required');
@@ -298,7 +310,7 @@ class Ledger {
   /** "nahi nahi 300" just after an entry: change that entry in place. */
   amendEntry(id, { type, amount }) {
     const e = this.entries.find((x) => x.id === id);
-    if (!e || (type !== 'credit' && type !== 'payment') || !Ledger.validAmount(amount)) return null;
+    if (!e || !ENTRY_TYPES.has(type) || !Ledger.validAmount(amount)) return null;
     const before = this.publicEntry(e);
     e.type = type;
     e.paise = toPaise(amount);

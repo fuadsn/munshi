@@ -25,8 +25,18 @@ function balanceLine(lang, name, balance) {
   return `${name} का हिसाब बराबर हो गया।`;
 }
 
+const entryLabel = {
+  hi: { credit: 'उधार', payment: 'जमा', opening: 'पुराना बकाया' },
+  en: { credit: 'credit', payment: 'payment', opening: 'Old balance' },
+};
+
 const TEMPLATES = {
   hi: {
+    opening: ({ name, amount, balance, isNew }) =>
+      `${isNew ? `${name} का नया खाता खोला। ` : ''}${name} का ${money(amount)} रुपये पुराना बकाया जोड़ दिया। ${balanceLine('hi', name, balance)}`,
+    confirmOpening: ({ name, amount, newAccount }) => newAccount
+      ? `${name} का ${money(amount)} रुपये पुराना बकाया है। नया खाता खोलूं? हां या नहीं बोलिए।`
+      : `${name} के खाते में ${money(amount)} रुपये पुराना बकाया जोड़ूं? हां या नहीं बोलिए।`,
     credit: ({ name, amount, balance, isNew }) =>
       `${isNew ? `${name} का नया खाता खोला। ` : ''}${name} के खाते में ${money(amount)} रुपये उधार लिख दिया। ${balanceLine('hi', name, balance)}`,
     payment: ({ name, amount, balance }) =>
@@ -41,7 +51,7 @@ const TEMPLATES = {
         ? 'किसी पर कोई बाकी नहीं है।'
         : `कुल ${count} ग्राहकों पर ${money(total)} रुपये बाकी हैं।${top && count > 1 ? ` सबसे ज़्यादा ${top.name} पर, ${money(top.balance)} रुपये।` : ''}`,
     undone: ({ name, amount, type }) =>
-      `पिछली एंट्री हटा दी: ${name}, ${money(amount)} रुपये ${type === 'credit' ? 'उधार' : 'जमा'}।`,
+      `पिछली एंट्री हटा दी: ${name}, ${money(amount)} रुपये ${entryLabel.hi[type]}।`,
     nothingToUndo: () => 'हटाने के लिए कोई एंट्री नहीं है।',
     notFound: ({ name, suggestion }) =>
       `${name} नाम का कोई खाता नहीं मिला।${suggestion ? ` क्या आपका मतलब ${suggestion} था?` : ''}`,
@@ -52,15 +62,15 @@ const TEMPLATES = {
     confirmNew: ({ name }) => `${name} का नया खाता खोलूं? हां या नहीं बोलिए।`,
     cancelled: () => 'ठीक है, सवाल छोड़ दिया। कुछ नहीं लिखा।',
     corrected: ({ name, amount, type, balance }) =>
-      `ठीक किया: ${name}, ${money(amount)} रुपये ${type === 'credit' ? 'उधार' : 'जमा'}। ${balanceLine('hi', name, balance)}`,
+      `ठीक किया: ${name}, ${money(amount)} रुपये ${entryLabel.hi[type]}। ${balanceLine('hi', name, balance)}`,
     twoAmounts: ({ name }) => `${name ? `${name}, ` : ''}दो रकम सुनीं। एक एंट्री के कितने रुपये?`,
     confirmRepeat: ({ name, amount, intent }) =>
-      `${name}, ${money(amount)} रुपये ${intent === 'PAYMENT' ? 'जमा' : 'उधार'} अभी लिखा था। दोबारा लिखूं? हां या नहीं बोलिए।`,
+      `${name}, ${money(amount)} रुपये ${entryLabel.hi[intent.toLowerCase()]} अभी लिखा था। दोबारा लिखूं? हां या नहीं बोलिए।`,
     whichOne: ({ name, options }) => `कौन से ${name}? ${options.join(' या ')}?`,
     confirmEntry: ({ name, amount, intent }) =>
-      `${name}, ${money(amount)} रुपये ${intent === 'PAYMENT' ? 'जमा' : 'उधार'}, सही है? हां या नहीं बोलिए।`,
+      `${name}, ${money(amount)} रुपये ${entryLabel.hi[intent.toLowerCase()]}, सही है? हां या नहीं बोलिए।`,
     confirmHearing: ({ name, amount, intent, newAccount, amendId }) => {
-      const entry = `${name}, ₹${money(amount)} ${intent === 'PAYMENT' ? 'जमा' : 'उधार'}`;
+      const entry = `${name}, ₹${money(amount)} ${entryLabel.hi[intent.toLowerCase()]}`;
       if (amendId) return `पिछली एंट्री बदलकर ${entry} लिखूँ?`;
       if (newAccount) return `${name} का नया खाता खोलकर ₹${money(amount)} उधार लिखूँ?`;
       return `${entry} — सही है?`;
@@ -76,6 +86,10 @@ const TEMPLATES = {
     help: () => 'आप बोल सकते हैं: रमेश को 200 रुपये उधार। रमेश ने 100 रुपये दिए। रमेश ने पूरा पैसा दे दिया। रमेश का कितना बाकी है। या, पिछली एंट्री हटाओ।',
   },
   en: {
+    opening: ({ name, amount, balance, isNew }) =>
+      `${isNew ? `Opened a new account for ${name}. ` : ''}Old balance of ${money(amount)} rupees added for ${name}. ${balanceLine('en', name, balance)}`,
+    confirmOpening: ({ name, amount, newAccount }) =>
+      `Old balance of ${money(amount)} rupees for ${name}. ${newAccount ? 'Open a new account' : 'Add it to the existing account'}? Say yes or no.`,
     credit: ({ name, amount, balance, isNew }) =>
       `${isNew ? `Opened a new account for ${name}. ` : ''}Wrote ${money(amount)} rupees credit for ${name}. ${balanceLine('en', name, balance)}`,
     payment: ({ name, amount, balance }) =>
@@ -90,7 +104,7 @@ const TEMPLATES = {
         ? 'Nobody owes anything right now.'
         : `${count} ${count === 1 ? 'customer owes' : 'customers owe'} ${money(total)} rupees in total.${top && count > 1 ? ` The highest is ${top.name}, ${money(top.balance)} rupees.` : ''}`,
     undone: ({ name, amount, type }) =>
-      `Removed the last entry: ${name}, ${money(amount)} rupees ${type === 'credit' ? 'credit' : 'payment'}.`,
+      `Removed the last entry: ${name}, ${money(amount)} rupees ${entryLabel.en[type]}.`,
     nothingToUndo: () => 'There is no entry to remove.',
     notFound: ({ name, suggestion }) =>
       `I could not find an account for ${name}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
@@ -101,17 +115,17 @@ const TEMPLATES = {
     confirmNew: ({ name }) => `Open a new account for ${name}? Say yes or no.`,
     cancelled: () => 'Okay, I dropped that question. Nothing was written.',
     corrected: ({ name, amount, type, balance }) =>
-      `Corrected: ${name}, ${money(amount)} rupees ${type === 'credit' ? 'credit' : 'payment'}. ${balanceLine('en', name, balance)}`,
+      `Corrected: ${name}, ${money(amount)} rupees ${entryLabel.en[type]}. ${balanceLine('en', name, balance)}`,
     twoAmounts: ({ name }) => `I heard two amounts${name ? ` for ${name}` : ''}. How many rupees for this entry?`,
     confirmRepeat: ({ name, amount, intent }) =>
-      `I just wrote ${money(amount)} rupees ${intent === 'PAYMENT' ? 'payment' : 'credit'} for ${name}. Write it again? Say yes or no.`,
+      `I just wrote ${money(amount)} rupees ${entryLabel.en[intent.toLowerCase()]} for ${name}. Write it again? Say yes or no.`,
     whichOne: ({ name, options }) => `Which ${name}: ${options.join(' or ')}?`,
     confirmEntry: ({ name, amount, intent }) =>
-      `${name}, ${money(amount)} rupees ${intent === 'PAYMENT' ? 'payment' : 'credit'}. Is that right? Say yes or no.`,
+      `${name}, ${money(amount)} rupees ${entryLabel.en[intent.toLowerCase()]}. Is that right? Say yes or no.`,
     confirmHearing: ({ name, amount, intent, newAccount, amendId }) => {
       const sum = `₹${money(amount)}`;
       const paid = intent === 'PAYMENT';
-      if (amendId) return `Change the last entry for ${name} to a ${sum} ${paid ? 'payment' : 'credit'}?`;
+      if (amendId) return `Change the last entry for ${name} to a ${sum} ${entryLabel.en[intent.toLowerCase()]}?`;
       if (newAccount) return `Open a new account for ${name} with ${sum} credit?`;
       return paid ? `${name} paid ${sum} — right?` : `${sum} credit for ${name} — right?`;
     },
@@ -143,14 +157,24 @@ function shortReply(lang, { name, amount, type, balance }) {
 }
 
 /** The WhatsApp message itself: written, not spoken, so it uses ₹ and commas. */
-function reminderText(lang, { name, balance, shop, payUrl }) {
-  const due = `₹${Number(balance).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const statementDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit' });
+function reminderText(lang, { name, balance, shop, payUrl, entries = [] }) {
+  const en = lang === 'en';
+  const rupees = amount => `₹${Number(amount).toLocaleString('en-IN', {
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2,
+  })}`;
+  const lines = [];
+  if (name) lines.push(en ? `Hello ${name},` : `नमस्ते ${name} जी,`);
+  for (const entry of entries.slice(-3)) {
+    const at = Date.parse(entry.at);
+    const date = Number.isFinite(at) ? statementDate.format(at) : '—';
+    lines.push(`${date} ${rupees(entry.amount)} ${entryLabel[en ? 'en' : 'hi'][entry.type]}`);
+  }
   const sign = shop ? ` — ${shop}` : '';
+  lines.push(`${en ? 'Total due' : 'कुल बकाया'} ${rupees(balance)}${sign}`);
   // The link goes last: anything after it on the line would become part of it.
-  const pay = payUrl ? `\n${lang === 'en' ? 'Pay by UPI' : 'UPI से भेजें'}: ${payUrl}` : '';
-  return lang === 'en'
-    ? `Hello ${name}, ${due} is due on your account.${sign}${pay}`
-    : `नमस्ते ${name} जी, आपके खाते में ${due} बाकी है।${sign}${pay}`;
+  if (payUrl) lines.push(`${en ? 'Pay by UPI' : 'UPI से भेजें'}: ${payUrl}`);
+  return lines.join('\n');
 }
 
 module.exports = { reply, shortReply, reminderText, money, LANGS };

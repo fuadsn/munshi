@@ -208,9 +208,9 @@ button { cursor: pointer; touch-action: manipulation; }
   font-size: clamp(3rem, 16vw, 4rem); font-weight: 800; line-height: 1.1;
   letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
 }
-.mc[data-type="credit"] .mc-type { background: var(--credit); color: var(--card); }
+.mc[data-type="credit"] .mc-type, .mc[data-type="opening"] .mc-type { background: var(--credit); color: var(--card); }
 .mc[data-type="payment"] .mc-type { background: var(--paid); color: var(--card); }
-.mc[data-type="credit"] .mc-amount { color: var(--credit); }
+.mc[data-type="credit"] .mc-amount, .mc[data-type="opening"] .mc-amount { color: var(--credit); }
 .mc[data-type="payment"] .mc-amount { color: var(--paid); }
 .mc .is-ghost { opacity: 0.35; }
 
@@ -295,11 +295,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .entry:last-child { border-bottom: 0; }
 .entry-main { display: flex; align-items: center; gap: 10px; }
 .badge { flex: none; padding: 2px 9px; border-radius: 6px; font-size: 0.85rem; font-weight: 800; }
-.entry-credit .badge { background: var(--credit-soft); color: var(--credit); }
+.entry-credit .badge, .entry-opening .badge { background: var(--credit-soft); color: var(--credit); }
 .entry-payment .badge { background: var(--paid-soft); color: var(--paid); }
 .entry-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
 .entry-amount { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; }
-.entry-credit .entry-amount { color: var(--credit); }
+.entry-credit .entry-amount, .entry-opening .entry-amount { color: var(--credit); }
 .entry-payment .entry-amount { color: var(--paid); }
 .entry-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 0.88rem; margin-top: 2px; }
 .entry-heard { overflow-wrap: anywhere; }
@@ -350,6 +350,8 @@ button { cursor: pointer; touch-action: manipulation; }
 /* ---------- your shop (name and UPI ID) ---------- */
 
 .shop-settings { margin-top: 22px; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+.backup-actions button { flex: 1 1 auto; padding: 0 12px; min-height: 48px; background: var(--brand-soft); color: var(--brand); }
 .typing .shop-form, .typing.shop-form { display: grid; gap: 6px; }
 .shop-form label { font-weight: 700; color: var(--muted); font-size: 0.95rem; margin-top: 6px; }
 .shop-hint { color: var(--muted); font-size: 0.95rem; }

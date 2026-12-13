@@ -104,3 +104,60 @@ test('refreshing a resolved reminder uses the original balance and current shop'
   assert.ok(updated.text.endsWith(updated.payUrl));
   assert.deepEqual(buildReminder(updated, { lang: 'hi' }), original);
 });
+
+test('the last three postings use Indian dates, but the total includes the whole account', () => {
+  const ledger = new Ledger();
+  for (const [name, type, amount, at] of [
+    ['Ramesh', 'credit', 100, '2026-01-01T10:00:00Z'],
+    ['Ramesh', 'opening', 1200, '2026-01-31T19:00:00Z'],
+    ['Ramesh', 'credit', 50.75, '2026-02-02T10:00:00Z'],
+    ['Imran', 'credit', 987, '2026-02-03T10:00:00Z'],
+    ['Ramesh', 'payment', 20.25, '2026-02-04T10:00:00Z'],
+  ]) ledger.addEntry({ name, type, amount, at, heard: 'private note' });
+  const before = structuredClone(ledger.toData());
+  const { reminder } = handleUtterance({ text: 'remind Ramesh', lang: 'en' }, ledger);
+  assert.deepEqual(reminder.text.split('\n'), [
+    'Hello Ramesh,', '01/02 ₹1,200 Old balance', '02/02 ₹50.75 credit', '04/02 ₹20.25 payment',
+    'Total due ₹1,330.50',
+  ]);
+  assert.doesNotMatch(JSON.stringify(reminder), /Imran|987|private note/);
+  const { buildReminder } = require('../src/engine');
+  const hindi = buildReminder(reminder, {
+    lang: 'hi', shopName: 'मेरी दुकान', upiId: 'store@ybl', payBase: 'https://munshi.example',
+  });
+  assert.deepEqual(hindi.text.split('\n').slice(1, 5), [
+    '01/02 ₹1,200 पुराना बकाया', '02/02 ₹50.75 उधार', '04/02 ₹20.25 जमा',
+    'कुल बकाया ₹1,330.50 — मेरी दुकान',
+  ]);
+  assert.equal(new URL(hindi.payUrl).searchParams.get('am'), '1330.50');
+  assert.ok(hindi.text.endsWith(hindi.payUrl));
+  assert.equal(new URL(hindi.url).searchParams.get('text'), hindi.text);
+  assert.deepEqual(ledger.toData(), before);
+});
+
+test('a one-entry statement has one row and no placeholders', () => {
+  const ledger = new Ledger();
+  ledger.addEntry({ name: 'Ramesh', type: 'credit', amount: 50, at: '2026-03-04T12:00:00Z' });
+  const { reminder } = handleUtterance({ text: 'remind Ramesh', lang: 'hi' }, ledger);
+  assert.deepEqual(reminder.text.split('\n'), ['नमस्ते Ramesh जी,', '04/03 ₹50 उधार', 'कुल बकाया ₹50']);
+  assert.equal(reminder.payUrl, undefined);
+});
+
+test('long Hindi shop names and UPI IDs keep three rows and a complete link below 600 characters', () => {
+  const { buildReminder } = require('../src/engine');
+  const entries = ['opening', 'payment', 'credit'].map(type => ({
+    at: '2026-12-12T10:00:00Z', type, amount: 999999.99,
+  }));
+  const upiId = 'a'.repeat(256) + '@' + 'b'.repeat(64);
+  for (const lang of ['hi', 'en']) {
+    const r = buildReminder({ name: 'R'.repeat(60), balance: 999999.99, entries }, {
+      lang, shopName: 'क'.repeat(60), upiId, payBase: 'https://munshi.example',
+    });
+    assert.ok(r.text.length < 600);
+    assert.equal(r.text.match(/12\/12 ₹9,99,999\.99/g).length, 3);
+    assert.equal(new URL(r.payUrl).searchParams.get('pa'), upiId);
+    assert.equal(new URL(r.payUrl).searchParams.get('am'), '999999.99');
+    assert.ok(r.text.endsWith(r.payUrl));
+    assert.equal(new URL(r.url).searchParams.get('text'), r.text);
+  }
+});

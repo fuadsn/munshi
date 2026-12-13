@@ -110,6 +110,13 @@
           <button type="submit" data-i18n="save"></button>
         </form>
         <p class="shop-hint" id="shopSaved" role="status"></p>
+        <div class="backup-actions">
+          <button type="button" id="downloadBackup" data-i18n="downloadBackup"></button>
+          <button type="button" id="restoreBackup" data-i18n="restoreBackup"></button>
+          <button type="button" id="downloadCsv" data-i18n="downloadCsv"></button>
+          <input type="file" id="backupFile" accept=".json,application/json" hidden>
+        </div>
+        <p class="shop-hint" id="backupStatus" role="status"></p>
       </details>
     </section>
   </main>

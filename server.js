@@ -13,6 +13,7 @@
  *                          { dryRun: true } listens without writing anything
  *   POST /api/undo         remove the last entry
  *   POST /api/reset        { confirm: true } -> empty the book
+ *   GET / POST /api/backup full book / confirmed replacement (disk mode)
  *   GET  /healthz          liveness probe
  *
  * Two storage modes share every line of the voice logic:
@@ -26,6 +27,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Ledger } = require('./src/store');
+const backup = require('./src/backup');
 const { handleUtterance } = require('./src/engine');
 const { parseUtterance } = require('./src/parser');
 const { reply, LANGS } = require('./src/replies');
@@ -242,6 +244,25 @@ function createApp(options) {
           reply: undone ? reply(lang, 'undone', undone.entry) : reply(lang, 'nothingToUndo'),
           ledger: ledger.snapshot(),
         }));
+      }
+
+      if (!stateless && pathname === '/api/backup') {
+        const ledger = opts.ledger;
+        if (req.method === 'GET') return sendJson(res, 200, { ledger: ledger.toData() });
+        if (req.method === 'POST') {
+          // Require a JSON request from our app, never a cross-site form.
+          if (req.headers['content-type'] !== 'application/json' || req.headers['sec-fetch-site'] === 'cross-site') {
+            return sendJson(res, 403, { ok: false });
+          }
+          const body = await readJson(req);
+          const restored = body.confirm === true && backup.read(body.backup);
+          if (!restored) return sendJson(res, 400, { ok: false });
+          // Persist the candidate atomically before switching the live book.
+          restored.ledger.file = ledger.file;
+          restored.ledger.save();
+          ledger.restore(restored.ledger.toData());
+          return sendJson(res, 200, { ok: true });
+        }
       }
 
       if (pathname === '/api/reset' && req.method === 'POST') {

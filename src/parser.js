@@ -17,6 +17,7 @@ const L = require('./lexicon');
 
 const INTENTS = Object.freeze({
   CREDIT: 'CREDIT',
+  OPENING: 'OPENING',
   PAYMENT: 'PAYMENT',
   BALANCE: 'BALANCE',
   TOTAL: 'TOTAL',
@@ -26,7 +27,7 @@ const INTENTS = Object.freeze({
 });
 
 const KEYWORD_CLASSES = [
-  L.CURRENCY, L.REMIND, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.PAY_STRONG,
+  L.CURRENCY, L.REMIND, L.UNDO, L.TOTAL, L.QUESTION, L.BALANCE, L.OPENING, L.PAY_STRONG,
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
   L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE, L.PER,
@@ -35,6 +36,7 @@ const KEYWORD_CLASSES = [
 
 // For `why`: the words that can decide each intent, strongest first.
 const DECIDERS = {
+  OPENING: [L.OPENING, L.BALANCE, L.CREDIT_STRONG],
   CREDIT: [L.CREDIT_STRONG, L.HINDI_TO_GIVE, L.HINDI_WILL_GIVE, L.HINDI_TO_RECEIVE, L.HINDI_WILL_RECEIVE, L.LATER_WORD,
     L.TAKE, L.GIVE, L.CREDIT_WEAK, L.BALANCE],
   PAYMENT: [L.PAY_STRONG, L.SETTLE, L.FULL, L.GIVE, L.TAKE, L.BALANCE],
@@ -45,6 +47,7 @@ const DECIDERS = {
   REMIND: [L.REMIND],
 };
 const INTENT_LABEL = {
+  OPENING: 'old balance',
   CREDIT: 'credit', PAYMENT: 'payment', BALANCE: 'balance', TOTAL: 'total', UNDO: 'undo', HELP: 'help', REMIND: 'reminder',
 };
 
@@ -375,7 +378,18 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   // "रमेश से 50 रुपये आ गए": the money has come in.
   const cameIn = tokens.some((t, i) => (t === 'आ' || t === 'aa') && L.matches(L.DONE_AFTER_STEM, tokens[i + 1]));
 
-  if (!amount) {
+  // "500 baaki hai" alone describes the book. Only an explicit earlier
+  // debt can propose an opening entry, and even that requires a read-back.
+  const historical = has(L.OPENING) || /(?:^| )(?:p[ae]hle se|पहले से|from before)(?: |$)/.test(sentence);
+  const oldDebt = historical && (has(L.BALANCE) || has(L.CREDIT_STRONG));
+  const lookup = isQuestion || has(L.QUESTION) || tokens.some(t =>
+    ['show', 'tell', 'batao', 'bataiye', 'dikhao', 'बताओ', 'बताइए', 'दिखाओ'].includes(t));
+  if (oldDebt) {
+    const unclear = !amount || lookup || endsAsQuestion || timing || has(L.NEGATION) ||
+      has(L.PAY_STRONG) || has(L.GIVE) || has(L.TAKE) || has(L.SETTLE) || has(L.UNDO) ||
+      has(L.TOTAL) || has(L.UNIT) || has(L.GOODS) || speakerFirst || fromSpeaker || role === 'recipient';
+    intent = unclear ? (name ? INTENTS.BALANCE : INTENTS.TOTAL) : INTENTS.OPENING;
+  } else if (!amount) {
     // "Sunita ne poora paisa de diya" / "Sunita cleared her account":
     // a payment of whatever is due, with no amount spoken.
     const gaveAlready = has(L.GIVE_DONE) ||
@@ -422,8 +436,10 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     else if (!done) intent = null;
     else if (role === 'agent' || role === 'source' || nameBeforeVerb) intent = INTENTS.PAYMENT;
     else intent = INTENTS.CREDIT;
-  } else if (hasEntry(L.CREDIT_WEAK) || hasEntry(L.BALANCE)) {
+  } else if (hasEntry(L.CREDIT_WEAK)) {
     intent = INTENTS.CREDIT;
+  } else if (hasEntry(L.BALANCE)) {
+    intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
   }
 
   // A question gets an answer (the balance or the total), never an entry or an undo.
@@ -498,6 +514,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     asksTotal: has(L.TOTAL),
     newAccount: has(L.NEW_ACCOUNT),
     yes: has(L.YES),
+    affirmed: !isQuestion && tokens.length > 0 && tokens.every(t => L.matches(L.YES, t)),
     no: has(L.NO),
     reverse: has(L.REVERSE),
     tokens,

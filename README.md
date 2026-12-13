@@ -31,6 +31,12 @@ That is the whole setup. There is no `.env` file to create and **no API key is
 needed**. The first start loads a few sample customers so the screen is not
 empty; "Start fresh" at the bottom of the page clears them.
 
+In **Your shop**, **Download backup** saves the full ledger, learned words,
+shop name and UPI ID in a JSON file. Keep it private. **Restore** shows the
+customer count and outstanding total before replacing the book and settings.
+On a shared server this replaces the shop's shared ledger. **Download CSV**
+exports all entries in rupees for the accountant, with dates in Indian time.
+
 ## The core flow
 
 1. Tap the mic (or press Space).
@@ -40,14 +46,19 @@ empty; "Start fresh" at the bottom of the page clears them.
 | You want to | Hindi / Hinglish | English |
 | --- | --- | --- |
 | Give credit | रमेश को 200 रुपये उधार | Ramesh took 200 rupees on credit |
+| Add an old balance after confirmation | रमेश का पुराना 300 बकाया है | Opening balance Ramesh 300 |
 | Record a payment | रमेश ने 100 रुपये दिए | Ramesh paid 100 rupees |
 | Clear an account in one go | रमेश ने पूरा पैसा दे दिया | Ramesh paid in full |
 | Ask a balance | रमेश का कितना बाकी है | How much does Ramesh owe? |
 | Ask the total | कुल कितना उधार है | Who owes the most? |
+| Prepare a WhatsApp reminder | रमेश को याद दिलाओ | Remind Ramesh |
 | Fix a mistake | पिछली एंट्री हटाओ | Undo the last entry |
 
 Things that make it work in a real shop:
 
+- **You review the reminder before sending.** It shows the latest three
+  entries, the full amount due and a pay link if you've saved a UPI ID.
+  Tap **Send on WhatsApp** to choose the recipient.
 - **It asks when something is missing.** Say "Kiran ko udhaar likho" and it asks
   "कितने रुपये?", opens the mic again, and "do sau" completes the entry.
 - **One customer across languages and scripts.** "Ramesh" and "रमेश" are the
@@ -244,6 +255,5 @@ negation into a credit.
 
 - Measure both speech sources on real counter recordings, and add a
   self-hosted option (Bhashini or AI4Bharat models).
-- Payment reminders by voice: "Ramesh ko yaad dilao" sends a WhatsApp or SMS.
 - More languages: Malayalam first, then Tamil, Telugu, Bengali and Marathi.
-- Multi-shop accounts, backup and export.
+- Multi-shop accounts.

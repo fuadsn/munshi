@@ -157,7 +157,7 @@
 
   function entryRow(entry, showName) {
     const li = node('li', `entry entry-${entry.type}`);
-    const sign = entry.type === 'credit' ? '+' : '−';
+    const sign = entry.type === 'payment' ? '−' : '+';
     const main = node('div', 'entry-main');
     main.append(
       node('span', 'badge', t(entry.type)),
@@ -340,7 +340,7 @@
   // Without card.js the exchange text above does the job alone.
 
   const GRACE_MS = 3000;
-  const ENTRY_TYPES = { CREDIT: 'credit', PAYMENT: 'payment' };
+  const ENTRY_TYPES = { CREDIT: 'credit', PAYMENT: 'payment', OPENING: 'opening' };
   let graceTimer = null;
 
   const cardBox = () => (window.MunshiCard ? document.getElementById('entryCard') : null);
@@ -413,7 +413,7 @@
     return customer ? { name: customer.name, balance: customer.balance } : null;
   }
 
-  const WRITES = ['credit', 'payment', 'corrected'];
+  const WRITES = ['credit', 'payment', 'opening', 'corrected'];
   const wroteEntry = (result) => Boolean(result.entry) && WRITES.includes(result.action);
 
   function showResultCard(result, turn) {
@@ -475,7 +475,7 @@
   function markLastWrong() {
     const list = readTimings();
     for (let i = list.length - 1; i >= 0; i--) {
-      if (['credit', 'payment', 'corrected'].includes(list[i].action)) {
+      if (WRITES.includes(list[i].action)) {
         list[i].firstTimeRight = false;
         list[i].wrong = true; // /demo counts these: wrong entries that were saved
         writeTimings(list);
@@ -1564,9 +1564,100 @@
   }
   $('changeShop').addEventListener('click', editShop);
   el.langSwitch.addEventListener('click', () => {
+    $('backupStatus').textContent = '';
     $('shopPayee').textContent = payeeLabel();
     el.shopSaved.textContent = '';
     if (cardBox()?.dataset.state === 'remind') showReminder();
+  });
+
+  // Exports use the full saved book. The screen only has the last 20 rows
+  // per customer, and on a disk-backed shop the browser has no book at all.
+  const backupStatus = $('backupStatus');
+  async function download(csv) {
+    backupStatus.textContent = '';
+    try {
+      let ledger = state.store;
+      if (state.storage === 'server') {
+        const response = await fetch('/api/backup');
+        if (!response.ok) throw new Error('Could not load ledger');
+        ledger = (await response.json()).ledger;
+      }
+      const backup = core().backup;
+      const data = { ledger, shop };
+      const saved = backup.read(data);
+      if (!saved) throw new Error('Incomplete ledger');
+      const blob = csv
+        ? new Blob(['\uFEFF', backup.csv(saved.ledger)], { type: 'text/csv;charset=utf-8' })
+        : new Blob([JSON.stringify(data)], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `munshi-${csv ? 'ledger' : 'backup'}-${backup.date(Date.now())}.${csv ? 'csv' : 'json'}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch (_) {
+      backupStatus.textContent = t('backupError');
+    }
+  }
+  $('downloadBackup').addEventListener('click', () => download(false));
+  $('downloadCsv').addEventListener('click', () => download(true));
+  $('restoreBackup').addEventListener('click', () => $('backupFile').click());
+
+  async function replaceBook(data) {
+    // A failed setItem leaves its key intact. Write the small key first
+    // and roll it back if the book doesn't fit or the server rejects it.
+    const previous = localStorage.getItem(SHOP_KEY);
+    localStorage.setItem(SHOP_KEY, JSON.stringify(data.shop));
+    try {
+      if (state.storage === 'browser') {
+        localStorage.setItem(STORE_KEY, JSON.stringify(data.ledger));
+        state.store = data.ledger;
+      } else {
+        const result = await post('/api/backup', { confirm: true, backup: data });
+        if (!result.ok) throw new Error('Restore failed');
+      }
+    } catch (error) {
+      if (previous === null) localStorage.removeItem(SHOP_KEY);
+      else localStorage.setItem(SHOP_KEY, previous);
+      throw error;
+    }
+  }
+
+  $('backupFile').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    backupStatus.textContent = '';
+    let saved;
+    try { saved = core().backup.read(JSON.parse(await file.text())); } catch (_) { /* invalid file */ }
+    if (!saved) { backupStatus.textContent = t('badBackup'); return; }
+    if (!state.ledger || state.busy || state.listening || state.opening) {
+      backupStatus.textContent = t('backupBusy');
+      return;
+    }
+    const snapshot = saved.ledger.snapshot();
+    const { customerCount, totalOutstanding } = snapshot.summary;
+    const payee = [saved.shop.name, saved.shop.upi].filter(Boolean).join(' · ');
+    if (!window.confirm(t('confirmRestore', customerCount, rupees(totalOutstanding), payee))) return;
+    state.busy = true;
+    try {
+      await replaceBook({ ledger: saved.ledger.toData(), shop: saved.shop });
+      state.rev++;
+      state.ledger = snapshot;
+      state.pending = null;
+      state.focus = null;
+      activeReminder = editingReminder = null;
+      state.lastWriteTimed = false;
+      shop = saved.shop;
+      el.exchange.hidden = true;
+      clearCard();
+      showShop();
+      renderLedger();
+      backupStatus.textContent = t('restored');
+    } catch (_) {
+      backupStatus.textContent = t('restoreError');
+    } finally {
+      state.busy = false;
+    }
   });
 
   async function undoLast() {

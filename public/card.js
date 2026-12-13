@@ -26,7 +26,7 @@
   function words() {
     const lang = document.documentElement.lang === 'en' ? 'en' : 'hi';
     const i18n = (window.MUNSHI_I18N && window.MUNSHI_I18N[lang]) || {};
-    return { ...WORDS[lang], credit: i18n.credit || WORDS[lang].credit, payment: i18n.payment || WORDS[lang].payment };
+    return { ...WORDS[lang], opening: i18n.opening, credit: i18n.credit || WORDS[lang].credit, payment: i18n.payment || WORDS[lang].payment };
   }
 
   const rupees = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;

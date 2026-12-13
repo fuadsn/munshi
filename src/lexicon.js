@@ -55,6 +55,9 @@ const BALANCE = wordClass(
   ['ബാക്കി', 'കണക്ക', 'കിട്ടാന', 'തരാന', 'ബാലൻസ്'],
 );
 
+// These mark an earlier debt only alongside a balance or credit word.
+const OPENING = wordClass('purana puraana purani puraani purane puraane पुराना पुरानी पुराने already opening old');
+
 // The customer handed money to the shop.
 const PAY_STRONG = wordClass(
   'jama chukaya chukaye chukai chuka chukta wapas vapas waapas lautaya lautaye lauta mile mila mili mil ' +
@@ -239,7 +242,7 @@ const STOPWORDS = wordClass(
   'i me my mine we our us you your a an the of in on at is are was were am be been has have had does do did ' +
   'to from for by with and or but please pls kindly write record put enter entry entries account ledger khata ' +
   'book his her their him he she they it its this that these those more worth goods items item stuff things ' +
-  'today yesterday now just again last previous latest recent tell show say much many money amount cash ' +
+  'today yesterday now just again last previous latest recent tell show say much many money amount cash before pehle pahle पहले ' +
   'shaam sham subah subha raat dopahar शाम सुबह रात दोपहर ' +
   'towards against as new customer shop okay ok hey hello hi back up down out off them will can could should ' +
   'would there here yes no not so then also too only still name named called one mr mrs sir madam some ' +
@@ -285,7 +288,7 @@ const STOPWORDS = wordClass(
 );
 
 module.exports = {
-  matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, PAY_STRONG, CREDIT_STRONG,
+  matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, OPENING, PAY_STRONG, CREDIT_STRONG,
   GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, YES, NO, NEW_ACCOUNT, STATE_AFTER_SETTLE,
   QUESTION_START, REQUEST_START, NEGATION,
   LATER_WORD, LATER_BEFORE_TO, HINDI_TO_GIVE, HINDI_TO_RECEIVE, HINDI_AUX, HINDI_WILL_GIVE,

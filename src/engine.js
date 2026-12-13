@@ -17,7 +17,7 @@ const { reply, shortReply, reminderText, LANGS } = require('./replies');
 const { Ledger } = require('./store');
 const { nameForReply } = require('./translit');
 
-const ENTRY_INTENTS = new Set([INTENTS.CREDIT, INTENTS.PAYMENT]);
+const ENTRY_INTENTS = new Set([INTENTS.CREDIT, INTENTS.PAYMENT, INTENTS.OPENING]);
 const MAX_ALTERNATIVES = 5;
 const MAX_TEXT_LENGTH = 300;
 // "Just after an entry": a spoken correction only reaches back this far.
@@ -26,7 +26,7 @@ const RECENT_MS = 5 * 60 * 1000;
 // ponytail: fixed 20 s window; tune with real shop timings.
 const REPEAT_MS = 20 * 1000;
 
-const CONFIRMABLE = new Set([INTENTS.CREDIT, INTENTS.PAYMENT, INTENTS.BALANCE, INTENTS.REMIND]);
+const CONFIRMABLE = new Set([...ENTRY_INTENTS, INTENTS.BALANCE, INTENTS.REMIND]);
 // The server's placeholder shop name: a reminder signed "My Shop" is worse than none.
 const PLACEHOLDER_SHOP = 'My Shop';
 
@@ -45,15 +45,27 @@ function payLink(input, shop, balance) {
   return `${base}/pay?pa=${q(vpa)}&pn=${q(shop)}&am=${q(Number(balance).toFixed(2))}`;
 }
 
-// Reuse the resolved customer and balance when a shop adds or changes UPI
+// Reuse the resolved customer, statement and balance when a shop changes UPI
 // on an open card. No ledger access or replay of the original command.
-function buildReminder({ name, balance }, input) {
+function buildReminder({ name, balance, entries = [] }, input) {
   const { lang } = input;
-  const typedShop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60) : '';
+  const typedShop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60).replace(/[\ud800-\udbff]$/, '') : '';
   const shop = typedShop === PLACEHOLDER_SHOP ? '' : typedShop;
-  const payUrl = payLink(input, shop, balance);
-  const text = reminderText(lang, { name: nameForReply(name, lang), balance, shop, payUrl });
-  const reminder = { name, balance, text, url: `https://wa.me/?text=${encodeURIComponent(text)}` };
+  const details = { name: nameForReply(name, lang), balance, entries, shop };
+  let payUrl = payLink(input, shop, balance);
+  let text = reminderText(lang, { ...details, payUrl });
+  // A long percent-encoded Hindi shop name can fill the entire message.
+  // /pay falls back to the UPI ID when pn is empty. Never cut a URL or sum.
+  if (text.length >= 600 && payUrl) {
+    payUrl = payLink(input, '', balance);
+    text = reminderText(lang, { ...details, payUrl });
+  }
+  if (text.length >= 600) text = reminderText(lang, { balance, entries, payUrl });
+  if (text.length >= 600) {
+    payUrl = null; // even the address and total cannot fit with this origin
+    text = reminderText(lang, details);
+  }
+  const reminder = { name, balance, entries, text, url: `https://wa.me/?text=${encodeURIComponent(text)}` };
   if (payUrl) reminder.payUrl = payUrl;
   return reminder;
 }
@@ -117,8 +129,10 @@ function completeness(frame) {
 function understand(candidates, pending) {
   let best = null;
   const complete = [];
+  let allAffirmed = true;
   for (const text of candidates) {
     const parsed = parseUtterance(text, { expectAmount: Boolean(pending && pending.ask === 'amount') });
+    allAffirmed &&= parsed.affirmed;
     // Resolve debts as lookups before filling slots, confirming names or
     // amending an entry. No later answer can turn the promise into a write.
     if (parsed.promise && parsed.intent) {
@@ -133,6 +147,7 @@ function understand(candidates, pending) {
     if (!best || score > best.score) best = { frame, score, text };
     if (score === 3 && ENTRY_INTENTS.has(frame.intent)) complete.push(frame);
   }
+  if (pending?.intent === INTENTS.OPENING && pending.ask === 'entry') best.frame.affirmed = allAffirmed;
   // The recogniser's guesses disagree on who, how much or which way
   // ("200" / "2000"): read the best one back instead of picking it.
   const key = (f) => `${f.intent}|${Ledger.keyFor(f.name || '')}|${f.amount}`;
@@ -162,6 +177,11 @@ function answerToConfirm(frame, pending) {
  */
 function answerToCheck(frame, pending) {
   if ((frame.name || frame.amount) && frame.intent) return frame;      // a new command
+  // An amount alone, "yes?", or "haan, Sunita" cannot approve old debt.
+  if (pending.intent === INTENTS.OPENING) {
+    if (frame.no) return { cancelled: true };
+    if (!frame.affirmed) return null;
+  }
   if (pending.uncertain && frame.name && Ledger.keyFor(frame.name) !== Ledger.keyFor(pending.name)) return frame;
   const meant = {
     intent: pending.intent, name: pending.name, amount: pending.amount || null, full: Boolean(pending.full),
@@ -216,7 +236,7 @@ function handleUtterance(input, ledger) {
     entry: extra.entry || null,
     focus: extra.focus || null,
     // Routine entry to a known account: "Ramesh, 200. Kul 650." (`reply` keeps the full read-back.)
-    short: ['credit', 'payment', 'corrected'].includes(action) && !data.isNew
+    short: ['credit', 'payment', 'corrected'].includes(action) && !data.isNew && data.type !== 'opening'
       ? shortReply(lang, spoken({ ...data, type: data.type || action }))
       : action === 'remind' ? reply(lang, 'remindShort', spoken(data)) : null,
     // { name, balance, text, url }: a WhatsApp message for the shopkeeper to send.
@@ -279,7 +299,7 @@ function handleUtterance(input, ledger) {
     }
     // "Remesh" -> yes, Ramesh: remember it, so the next "Remesh" needs no question.
     // Only a yes that writes money teaches a name; a yes to a balance question does not.
-    if (!uncertain && answer.accepted && ENTRY_INTENTS.has(answer.intent) && ledger.learnAlias(answer.accepted, answer.name)) {
+    if (!uncertain && answer.accepted && answer.intent !== INTENTS.OPENING && ENTRY_INTENTS.has(answer.intent) && ledger.learnAlias(answer.accepted, answer.name)) {
       learned = { kind: 'name', from: answer.accepted, to: answer.name, applied: false };
       why.push(`learned: '${answer.accepted}' means ${answer.name}`);
     }
@@ -308,7 +328,8 @@ function handleUtterance(input, ledger) {
   if (pending && pending.ask === 'entry') {
     const answer = answerToCheck(frame, pending);
     if (!answer) {
-      const key = pending.uncertain ? 'confirmHearing' : pending.newAccount ? 'confirmNew' : 'confirmEntry';
+      const key = pending.intent === INTENTS.OPENING ? 'confirmOpening' :
+        pending.uncertain ? 'confirmHearing' : pending.newAccount ? 'confirmNew' : 'confirmEntry';
       return done('ask', key, pending, { heard, pending });
     }
     if (answer.cancelled) return done('cancelled', 'cancelled', {}, { heard });
@@ -386,13 +407,15 @@ function handleUtterance(input, ledger) {
     if (!account) return nearMiss ? askWhichAccount(intent) : notFound();
     const balance = ledger.balanceOf(account.name);
     if (balance <= 0) return done('balance', 'remindNothing', { name: account.name, balance }, { heard, focus: account.name });
-    const reminder = buildReminder({ name: account.name, balance }, { ...input, lang });
+    const entries = ledger.statement(account.key);
+    const reminder = buildReminder({ name: account.name, balance, entries }, { ...input, lang });
     return done('remind', 'remind', { name: account.name, balance }, { heard, focus: account.name, reminder });
   }
 
   // "nahi nahi 300" / "sorry, jama" straight after an entry: fix that entry.
   // Only the newest entry, only if recent, and never another customer's.
-  const correctLast = !pending && frame.correction?.last && !frame.negated && (!intent || ENTRY_INTENTS.has(intent));
+  const correctLast = !pending && frame.correction?.last && !frame.negated && intent !== INTENTS.OPENING &&
+    (!intent || ENTRY_INTENTS.has(intent));
   if (correctLast || frame.amendId) {
     const last = ledger.recentEntry(RECENT_MS);
     const sameCustomer = last && (!name || (account && account.key === last.key));
@@ -448,7 +471,7 @@ function handleUtterance(input, ledger) {
     if (intent === INTENTS.PAYMENT && !account) return nearMiss ? askWhichAccount(intent) : notFound();
     // Credit for an unknown name opens an account, unless the name is one
     // letter away from an existing one: then ask first.
-    if (intent === INTENTS.CREDIT && !account && nearMiss) return askWhichAccount(intent);
+    if (!account && nearMiss) return askWhichAccount(intent);
 
     // "Sunita ne poora paisa de diya": the amount is whatever she owes.
     if (intent === INTENTS.PAYMENT && frame.full && !amount) {
@@ -461,6 +484,14 @@ function handleUtterance(input, ledger) {
     if (!Ledger.validAmount(amount)) return done('ask', 'badAmount', {}, { heard, pending: { intent, name: account ? account.name : name, ask: 'amount' } });
 
     const who = account ? account.name : name;
+    const newAccount = !account;
+    if (intent === INTENTS.OPENING && (!frame.checked || uncertain || frame.newAccount !== newAccount)) {
+      // Always read the amount back, including a new account explicitly
+      // requested by name. Recheck if the account changed while we asked.
+      const entry = { name: who, amount, intent, newAccount };
+      why.push('old balance → confirm before adding to the account');
+      return done('ask', 'confirmOpening', entry, { heard, pending: { ask: 'entry', ...entry } });
+    }
     if (uncertain) return readBack({ name: who, amount, intent, newAccount: !account });
 
     // A name that is not in the book never opens an account on its own
@@ -476,7 +507,7 @@ function handleUtterance(input, ledger) {
     // Read back before writing when: "2 kilo chawal 200 ka" (check the money,
     // not the kilos); an amount far above this customer's usual; the same
     // entry again seconds later; or the recogniser's guesses disagree.
-    const type = intent === INTENTS.CREDIT ? 'credit' : 'payment';
+    const type = intent.toLowerCase();
     const unusual = account && !frame.full && ledger.unusualAmount(account.key, amount);
     const repeat = account && ledger.repeats(account.key, type, amount, heard, REPEAT_MS);
     if (!frame.checked && (conflicts.includes('quantity') || unusual || repeat || frame.unsure)) {
@@ -506,4 +537,4 @@ function handleUtterance(input, ledger) {
   return done('unknown', 'unknown', {}, { heard });
 }
 
-module.exports = { buildReminder, handleUtterance, mergeWithPending, cleanPending };
+module.exports = { buildReminder, handleUtterance, mergeWithPending, cleanPending, UPI_ID };

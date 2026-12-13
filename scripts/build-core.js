@@ -69,6 +69,7 @@ ${m.source}
   (typeof window !== 'undefined' ? window : globalThis).MunshiCore = {
     version: ${JSON.stringify(version)},
     buildReminder: engine.buildReminder,
+    backup: req('backup'),
     parse: function (text, opts) { return parser.parseUtterance(text, opts); },
     // The word lists, so the app can tell when a sentence has closed ("udhaar", "jama").
     lexicon: req('lexicon'),
