@@ -287,7 +287,14 @@ const STOPWORDS = wordClass(
   ['സാധന', 'അക്കൗണ്ട', 'എൻട്രി', 'അവസാനത്ത', 'കഴിഞ്ഞ', 'പറയ', 'കാണിക്ക', 'വേണ'],
 );
 
+// "Ramesh ke udhaar se 100 cut karo": take money off the balance, i.e. a payment.
+const REDUCE = wordClass(
+  'cut kaat kaato kaatna katna kato kam ghata ghatao ghatana ghatado minus reduce deduct subtract ' +
+  'कट काट काटो काटना कम घटा घटाओ घटाना माइनस',
+);
+
 module.exports = {
+  REDUCE,
   matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, OPENING, PAY_STRONG, CREDIT_STRONG,
   GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, YES, NO, NEW_ACCOUNT, STATE_AFTER_SETTLE,
   QUESTION_START, REQUEST_START, NEGATION,

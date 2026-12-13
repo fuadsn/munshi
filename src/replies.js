@@ -77,6 +77,8 @@ const TEMPLATES = {
       `${isNew ? `${name} का नया खाता खोला। ` : ''}${name} के खाते में ${money(amount)} रुपये उधार लिख दिया। ${balanceLine('hi', name, balance)}`,
     payment: ({ name, amount, balance }) =>
       `${name} से ${money(amount)} रुपये जमा कर लिए। ${balanceLine('hi', name, balance)}`,
+    paidSoFar: ({ name, paid, balance }) => `${name} ने अब तक ${money(paid)} रुपये जमा किए। ${balanceLine('hi', name, balance)}`,
+    tookSoFar: ({ name, credit, balance }) => `${name} ने कुल ${money(credit)} रुपये उधार लिए। ${balanceLine('hi', name, balance)}`,
     balance: ({ name, balance }) => {
       if (balance > 0) return `${name} का ${money(balance)} रुपये बाकी है।`;
       if (balance < 0) return `${name} के ${money(-balance)} रुपये एडवांस जमा हैं।`;
@@ -132,6 +134,8 @@ const TEMPLATES = {
       `${isNew ? `Opened a new account for ${name}. ` : ''}Wrote ${money(amount)} rupees credit for ${name}. ${balanceLine('en', name, balance)}`,
     payment: ({ name, amount, balance }) =>
       `Received ${money(amount)} rupees from ${name}. ${balanceLine('en', name, balance)}`,
+    paidSoFar: ({ name, paid, balance }) => `${name} has paid ${money(paid)} rupees so far. ${balanceLine('en', name, balance)}`,
+    tookSoFar: ({ name, credit, balance }) => `${name} took ${money(credit)} rupees on credit in all. ${balanceLine('en', name, balance)}`,
     balance: ({ name, balance }) => {
       if (balance > 0) return `${name} owes ${money(balance)} rupees.`;
       if (balance < 0) return `${name} has ${money(-balance)} rupees in advance.`;

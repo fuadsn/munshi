@@ -31,7 +31,7 @@ const KEYWORD_CLASSES = [
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
   L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE, L.PER,
-  L.FUTURE_TIME, L.AND, L.GOODS,
+  L.FUTURE_TIME, L.AND, L.GOODS, L.REDUCE,
 ];
 
 // For `why`: the words that can decide each intent, strongest first.
@@ -320,6 +320,7 @@ const PERIODS = [
 ];
 const ACTIVITY = [
   /^(?:(?:ka )?hisaa?b|(?:का )?हिसाब|summary|how much came in)$/,
+  /^(?:how much|what) (?:was |has been |got |did we get |did i get )?(?:paid|collected|received|given|credit(?:ed)?|given on credit)$/,
   /^kitna (?:udhaa?r gaya|aaya|jama hua)$/,
   /^कितना (?:उधार गया|आया|जमा हुआ)$/,
 ];
@@ -350,6 +351,10 @@ function summaryKind(tokens) {
   const ranking = s.match(/^(?:the )?(?:top|टॉप) (?:3|three|teen|तीन|थ्री)(?: (.+))?$/);
   if (ranking && (!ranking[1] || /^(?:balances|customers|outstanding(?: balances| customers)?)$/.test(ranking[1]) ||
       /^(?:baa?ki|बाकी|udhaa?r|उधार)(?: (?:hai|hain|है|हैं|wale|वाले|customers))?$/.test(ranking[1]))) return 'top';
+  // "how much does each person owe", "har kisi ka kitna baaki", "kaun kitna deta hai": everyone, listed.
+  const everyone = /(?:^| )(?:each|every|everyone|everybody|har|harek|sabhi|हर|हरेक|सभी)(?: |$)/.test(s) ||
+    /^(?:who owes what|kaun kitna|कौन कितना)/.test(s);
+  if (everyone && /(?:owe|owes|baa?ki|बाकी|kitna|कितना|how much|what|due|udhaa?r|उधार|deta|dena|देता|देना|paid)/.test(s)) return 'all';
   for (const [kind, patterns] of SHOP_QUESTIONS) {
     if (patterns.some(pattern => pattern.test(s))) return kind;
   }
@@ -579,6 +584,16 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const onTheBook = tokens.some((t, i) => ['naam', 'नाम', 'khate', 'खाते', 'account'].includes(t) && ['pe', 'par', 'पे', 'पर'].includes(tokens[i + 1]));
   if (intent === INTENTS.CREDIT && onTheBook && ['hai', 'है', 'hain', 'हैं'].includes(tokens[tokens.length - 1])) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
 
+  // "Ramesh ka udhaar se 100 cut karo", "100 kam karo", "reduce Ramesh by 100": off the balance,
+  // so a payment, always read back first.
+  let reduced = false;
+  if (name && has(L.REDUCE) && !has(L.NEGATION) && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || !intent ||
+    (intent === INTENTS.BALANCE && amount))) {
+    intent = INTENTS.PAYMENT;
+    full = false;
+    reduced = true;
+  }
+
   // "I owe Suraj 200", "note I owe Suraj", "what we owe Suraj": the shop owes him. Never an entry.
   const owedBySpeaker = tokens.findIndex((t) => t === 'owe' || t === 'owes');
   if (owedBySpeaker !== -1 && tokens.slice(0, owedBySpeaker).some((t) => L.matches(L.FIRST_PERSON, t)) &&
@@ -673,6 +688,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     conflicts,
     why,
     ...(owesStatement && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) ? { uncertain: true } : {}),
+    ...(reduced && intent === INTENTS.PAYMENT ? { uncertain: true } : {}),
     // Clearing a whole balance with no amount said ("Imran cleared", "udhaar chukta") always reads back first.
     ...(intent === INTENTS.PAYMENT && full && !amount ? { uncertain: true } : {}),
   };

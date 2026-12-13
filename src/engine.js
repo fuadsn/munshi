@@ -467,7 +467,22 @@ function handleUtterance(input, ledger) {
   // A bare name ("Ramesh") is read as "what is Ramesh's balance?".
   if (intent === INTENTS.BALANCE || (!intent && name && (!amount || frame.isQuestion))) {
     if (account) {
-      return done('balance', 'balance', { name: account.name, balance: ledger.balanceOf(account.name) }, { heard, focus: account.name });
+      const balance = ledger.balanceOf(account.name);
+      // "Imran ne kitna diya", "how much has Imran paid": what came in, then what is left.
+      const words = frame.tokens || [];
+      const asked = words.some((t) => ['kitna', 'kitne', 'kitni', 'कितना', 'कितने', 'कितनी', 'much'].includes(t));
+      const owed = words.some((t) => ['owe', 'owes', 'baaki', 'baki', 'बाकी', 'bakaya', 'बकाया', 'due', 'left'].includes(t));
+      if (asked && !owed) {
+        const key = (ledger.findCustomer(account.name) || {}).key;
+        const sum = (types) => ledger.entries.filter((e) => e.key === key && types.includes(e.type)).reduce((n, e) => n + e.paise, 0) / 100;
+        if (words.some((t) => ['paid', 'pay', 'diya', 'diye', 'di', 'jama', 'chukaya', 'chukaye', 'दिया', 'दिए', 'दी', 'जमा', 'चुकाया', 'चुकाए', 'gave', 'given', 'returned', 'repaid'].includes(t))) {
+          return done('balance', 'paidSoFar', { name: account.name, paid: sum(['payment']), balance }, { heard, focus: account.name });
+        }
+        if (words.some((t) => ['took', 'taken', 'take', 'liya', 'liye', 'li', 'लिया', 'लिए', 'ली'].includes(t))) {
+          return done('balance', 'tookSoFar', { name: account.name, credit: sum(['credit', 'opening']), balance }, { heard, focus: account.name });
+        }
+      }
+      return done('balance', 'balance', { name: account.name, balance }, { heard, focus: account.name });
     }
     if (nearMiss) return askWhichAccount(INTENTS.BALANCE);
     // "sabka milakar kitna": a question about everyone, with a stray word in it.

@@ -215,7 +215,8 @@
       parts = [el('div', 'b-label', t('typing')), el('div', 'b-hint', t('typeHint'))];
     } else if (mic.listening || kind === 'forming' || kind === 'listening') {
       const ear = { stream: 'Sarvam', browser: 'Chrome', offline: 'offline', server: 'Sarvam' }[mic.ear] || '';
-      parts = [el('div', 'b-label', (mic.busy ? t('thinking') : t('listen')) + (ear ? ` · ${ear}` : '')), words(c?.live || '', c, true)];
+      // No live words while speaking: the recogniser's half-heard guesses only distract. The answer follows.
+      parts = [el('div', 'b-label', (mic.busy ? t('thinking') : t('listen')) + (ear ? ` · ${ear}` : ''))];
     } else if (mic.busy) {
       parts = [el('div', 'b-label', t('thinking'))];
     } else if (kind === 'provisional' || kind === 'final') {
@@ -229,7 +230,7 @@
       });
       if (kind === 'final') idleTimer = setTimeout(() => { if (card === c) { card = null; dock(); } }, 4000);
     } else if (kind === 'answer') {
-      parts = slip({ label: t('balOf', nm), title: '₹' + m(c.amount), sub: t('lit'),
+      parts = slip({ label: t('balOf', nm), title: '₹' + m(c.amount), sub: c.question || t('lit'),
         chips: [{ t: t('remind'), go: () => submit(lang() === 'en' ? `remind ${nm}` : `${nm} ko yaad dilao`) }] });
     } else if (kind === 'asking') {
       const chips = !c.amount && c.name ? [100, 200, 500].map((a) => ({ t: '₹' + a, money: true, go: () => submit(String(a)) }))
@@ -247,8 +248,8 @@
     } else if (kind === 'summary') {
       const k = c.summary && c.summary.kind;
       const label = (lang() === 'en'
-        ? { today: "Today's account", yesterday: "Yesterday's account", week: 'This week', month: 'This month', outstanding: 'Total owed', overdue: 'Owing 30+ days' }
-        : { today: 'Aaj ka hisaab', yesterday: 'Kal ka hisaab', week: 'Is hafte', month: 'Is mahine', outstanding: 'Kul baaki', overdue: '30+ din purana' })[k]
+        ? { today: "Today's account", yesterday: "Yesterday's account", week: 'This week', month: 'This month', outstanding: 'Total owed', overdue: 'Owing 30+ days', all: 'Everyone owes' }
+        : { today: 'Aaj ka hisaab', yesterday: 'Kal ka hisaab', week: 'Is hafte', month: 'Is mahine', outstanding: 'Kul baaki', overdue: '30+ din purana', all: 'Sab ka baaki' })[k]
         || (lang() === 'en' ? 'Who owes most' : 'Sabse zyada baaki');
       const people = (c.summary && c.summary.customers) || [];
       parts = slip({ label, title: people.length ? '' : (c.question || $('replyText').textContent || '') });
@@ -361,9 +362,10 @@
   document.addEventListener('munshi:card', (ev) => {
     card = ev.detail;
     const k = card && card.state;
-    if (k === 'answer' || k === 'remind') { hl = k === 'answer' ? card.name : ''; who = card.name; if (k === 'answer' && window.innerWidth >= 900) root.classList.add('show-right'); }
+    // A question only lights that person's row on everyone's page: nothing opens, nothing is written.
+    if (k === 'answer') { hl = card.name; who = ''; root.classList.remove('show-right'); }
+    else if (k === 'remind') { hl = ''; who = card.name; }
     else if (k && k !== 'forming') hl = '';
-    if (k === 'answer' && window.innerWidth < 900) root.classList.add('show-right');
     render();
     dock();
   });
