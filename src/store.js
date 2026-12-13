@@ -105,12 +105,20 @@ class Ledger {
     this.demo = Boolean(data.demo);
     this.memory = cleanMemory(data.memory);
     // An account whose shown name no longer finds it (one version wrote चाँद as "Chad")
-    // moves to its name's key, entries and learned names with it, so money never goes astray.
+    // moves to its name's key, entries and learned names with it, so every path finds the
+    // same person. If that key is someone else's, the name gets a letter: "Chad B".
+    const taken = (k) => this.customers.has(k) || Boolean(this.memory.aliases[k]);
     for (const c of [...this.customers.values()]) {
-      const k = Ledger.keyFor(c.name);
-      if (!k || k === c.key || this.customers.has(k)) continue;
+      if (!c.name || Ledger.keyFor(c.name) === c.key) continue;
+      let name = c.name;
+      for (const letter of ' BCDEFGHJKLMNPQRSTUVWXYZ') {
+        name = letter === ' ' ? c.name : `${c.name} ${letter}`;
+        if (!taken(Ledger.keyFor(name))) break;
+      }
+      const k = Ledger.keyFor(name);
+      if (!k || taken(k)) continue;
       this.customers.delete(c.key);
-      this.customers.set(k, { ...c, key: k });
+      this.customers.set(k, { ...c, key: k, name });
       for (const e of this.entries) if (e.key === c.key) e.key = k;
       for (const a of Object.keys(this.memory.aliases)) if (this.memory.aliases[a] === c.key) this.memory.aliases[a] = k;
     }
@@ -245,13 +253,16 @@ class Ledger {
     // and different people ("Kiran", "Imran") start being confused.
     const allowed = target.length >= 8 ? 2 : 1;
     let best = null;
-    // Or the same name spelt another way ("Gowri" for Gauri, "Faijan" for Faizan): only an
-    // exact match here, one letter off this way is another person (Saira / Meera, Aamir / Amit).
-    const loose = (s) => latinName(s).replace(/ai/g, 'e').replace(/au|ou|ow/g, 'o').replace(/z/g, 'j')
-      .replace(/w/g, 'v').replace(/ph/g, 'f').replace(/(.)\1+/g, '$1');
+    // Or the same name spelt another way ("Gowri" for Gauri, ഫൈസാൻ "fesan" for Faizan):
+    // an exact match, or one letter off in a name of five letters or more that starts the
+    // same. Shorter or another first letter is another person (Saira / Meera, Aamir / Amit).
+    const loose = (s) => latinName(s).replace(/ee|ii/g, 'i').replace(/oo|uu/g, 'u').replace(/ai/g, 'e')
+      .replace(/au|ou|ow/g, 'o').replace(/z/g, 'j').replace(/w/g, 'v').replace(/ph/g, 'f').replace(/(.)\1+/g, '$1');
     const near = loose(name);
+    const sameName = (other) => near === other ||
+      (near.length >= 5 && other.length >= 5 && near[0] === other[0] && levenshtein(near, other) <= 1);
     for (const c of this.customers.values()) {
-      const d = near && near === loose(c.name) ? 0 : levenshtein(target, latinName(c.name));
+      const d = near && sameName(loose(c.name)) ? 0 : levenshtein(target, latinName(c.name));
       if (d <= allowed && (!best || d < best.d)) best = { d, name: c.name };
     }
     return best ? best.name : null;

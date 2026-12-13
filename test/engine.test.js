@@ -771,8 +771,12 @@ test('an entry goes to the account that was found, even if two accounts show the
   const data = ledger.toData();
   const chand = Ledger.keyFor('चाँद');
   data.customers = data.customers.map((c) => (c.key === chand ? { ...c, name: 'Chad' } : c)); // an old version's spelling
-  const book = Ledger.fromData(data);
-  assert.equal(handleUtterance({ text: 'चाँद ने 20 रुपये दिए', lang: 'hi' }, book).action, 'payment');
-  assert.equal(book.balancePaise(chand), 3000);
+  const book = Ledger.fromData(data); // the look-alike gets a name that finds only it
+  assert.deepEqual(book.toData().customers.map((c) => c.name).sort(), ['Chad', 'Chad B']);
+  assert.notEqual(handleUtterance({ text: 'चाँद ने 20 रुपये दिए', lang: 'hi' }, book).action, 'payment'); // asks first
+  assert.equal(book.balancePaise(Ledger.keyFor('Chad')), 10000);
+  assert.equal(book.balancePaise(Ledger.keyFor('Chad B')), 5000);
+  handleUtterance({ text: 'Chad B ne 20 diye', lang: 'hi' }, book);
+  assert.equal(book.balancePaise(Ledger.keyFor('Chad B')), 3000);
   assert.equal(book.balancePaise(Ledger.keyFor('Chad')), 10000);
 });
