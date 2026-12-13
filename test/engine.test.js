@@ -750,3 +750,16 @@ test('a question that names nobody is asked back, not answered with a guess', ()
   }
   assert.equal(ledger.summary().entryCount, entriesBefore);
 });
+
+test('a new name heard in Hindi or Malayalam letters is written in English letters, and found again', () => {
+  const { bookName, nameKey } = require('../src/translit');
+  for (const [said, shown] of [['कविता', 'Kavita'], ['फैज़ान', 'Faizan'], ['ज़ाकिर', 'Zakir'], ['ഫാത്തിമ', 'Fathima'], ['Ramesh', 'Ramesh']]) {
+    assert.equal(bookName(said), shown);
+    assert.equal(nameKey(shown), nameKey(said), said);
+  }
+  const ledger = new Ledger();
+  ledger.addEntry({ name: 'कविता', type: 'credit', amount: 100 });
+  ledger.addEntry({ name: 'Kavita', type: 'payment', amount: 40 });
+  assert.equal(ledger.balanceOf('कविता'), 60);
+  assert.deepEqual(ledger.snapshot().map((c) => c.name), ['Kavita']);
+});

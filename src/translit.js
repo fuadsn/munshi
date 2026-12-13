@@ -36,17 +36,21 @@ const MAL_VOWELS = { അ: 'a', ആ: 'a', ഇ: 'i', ഈ: 'i', ഉ: 'u', ഊ: 'u',
 const MAL_SIGNS = { 'ാ': 'a', 'ി': 'i', 'ീ': 'i', 'ു': 'u', 'ൂ': 'u', 'ൃ': 'ru', 'െ': 'e', 'േ': 'e', 'ൈ': 'e', 'ൊ': 'o', 'ോ': 'o', 'ൗ': 'o', 'ൌ': 'o' };
 const MAL_VIRAMA = '്';
 
-function indicToLatin(word, { consonants, vowels, signs, virama, chillu = {}, dropFinalSchwa }) {
+function indicToLatin(word, { consonants, vowels, signs, virama, chillu = {}, nukta = {}, dropFinalSchwa }) {
   const chars = Array.from(word);
   // Units of { c: consonant sound, v: vowel sound, schwa: the vowel is the unwritten "a" }.
   const units = [];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
-    const next = chars[i + 1];
     if (consonants[c]) {
-      if (next === virama) { units.push({ c: consonants[c], v: '', joined: true }); i++; continue; }
-      if (next && signs[next]) { units.push({ c: consonants[c], v: signs[next] }); i++; continue; }
-      units.push({ c: consonants[c], v: 'a', schwa: true });
+      // A nukta (only left in by bookName: matching drops it): ज़ = z, फ़ = f.
+      const dot = chars[i + 1] === '\u093c';
+      if (dot) i++;
+      const sound = dot && nukta[c] ? nukta[c] : consonants[c];
+      const next = chars[i + 1];
+      if (next === virama) { units.push({ c: sound, v: '', joined: true }); i++; continue; }
+      if (next && signs[next]) { units.push({ c: sound, v: signs[next] }); i++; continue; }
+      units.push({ c: sound, v: 'a', schwa: true });
     } else if (vowels[c]) {
       units.push({ c: '', v: vowels[c] });
     } else if (chillu[c]) {
@@ -154,4 +158,25 @@ function levenshtein(a, b) {
   return prev[b.length];
 }
 
-module.exports = { toLatin, nameKey, latinName, nameForReply, levenshtein };
+/**
+ * How a new customer's name is written in the book: in English letters, like the
+ * rest of it ("कविता" -> "Kavita", "ഫാത്തിമ" -> "Fathima"). Matching still goes by
+ * nameKey, so "कविता" said tomorrow finds "Kavita". Latin names are kept as said.
+ */
+const SHOW_DEV = {
+  consonants: DEV_CONSONANTS, vowels: { ...DEV_VOWELS, ऐ: 'ai', औ: 'au' },
+  signs: { ...DEV_SIGNS, 'ै': 'ai', 'ौ': 'au' }, virama: DEV_VIRAMA,
+  nukta: { ज: 'z', फ: 'f', क: 'k', ख: 'kh', ग: 'g', ड: 'r', ढ: 'rh' }, dropFinalSchwa: true,
+};
+function bookName(name) {
+  const said = String(name || '').normalize('NFC').replace(/[\u200c\u200d]/g, '').trim();
+  if (!/[\u0900-\u097f\u0d00-\u0d7f]/.test(said)) return name;
+  return said.split(/\s+/).map((w) => {
+    const latin = /[\u0900-\u097f]/.test(w) ? indicToLatin(w.toLowerCase(), SHOW_DEV)
+      // Malayalam doubles a sound where English spelling writes it once: ത്ത = th.
+      : toLatin(w).replace(/(th|dh|kh|gh|ch|jh|ph|bh|sh)\1/g, '$1');
+    return latin ? latin[0].toUpperCase() + latin.slice(1) : '';
+  }).filter(Boolean).join(' ') || name;
+}
+
+module.exports = { toLatin, nameKey, latinName, nameForReply, bookName, levenshtein };

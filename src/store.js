@@ -10,7 +10,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { nameKey, latinName, levenshtein } = require('./translit');
+const { nameKey, latinName, bookName, levenshtein } = require('./translit');
 const { normalizeText } = require('./normalize');
 
 const MAX_AMOUNT_RUPEES = 1000000;
@@ -90,7 +90,7 @@ class Ledger {
     this.customers.clear();
     for (const c of data.customers) {
       if (!c || typeof c.key !== 'string' || !c.key || typeof c.name !== 'string' || !c.name) continue;
-      this.customers.set(c.key, { key: c.key.slice(0, 120), name: c.name.slice(0, 60), createdAt: text(c.createdAt, 40) });
+      this.customers.set(c.key, { key: c.key.slice(0, 120), name: bookName(c.name).slice(0, 60), createdAt: text(c.createdAt, 40) });
     }
     this.entries = [];
     for (const e of data.entries) {
@@ -281,7 +281,7 @@ class Ledger {
     const isNew = !customer;
     const timestamp = at || new Date().toISOString();
     if (isNew) {
-      customer = { key, name, createdAt: timestamp };
+      customer = { key, name: bookName(name), createdAt: timestamp };
       this.customers.set(key, customer);
     }
     const entry = { id: this.nextId++, key, type, paise: toPaise(amount), heard: String(heard).slice(0, 200), lang, at: timestamp };
