@@ -184,7 +184,10 @@ test('everyday Hindi and Hinglish that used to fall through', () => {
   for (const text of settle) {
     const { ledger, say } = conversation('Ramesh');
     say('Ramesh ko 450 udhaar');
-    assert.equal(say(text).action, 'payment', text);
+    // Clearing a whole balance with no amount said is read back first.
+    assert.equal(say(text).action, 'ask', text);
+    assert.equal(ledger.balanceOf('Ramesh'), 450, text);
+    assert.equal(say('haan').action, 'payment', text);
     assert.equal(ledger.balanceOf('Ramesh'), 0, text);
   }
   const { ledger, say } = conversation('Ramesh', 'Sunita');
@@ -228,7 +231,8 @@ test('a wide sample of shop Hindi lands on the right kind of entry', () => {
         assert.ok(['balance', 'total'].includes(result.action), label);
         assert.equal(ledger.summary().entryCount, 2, label);
       } else if (kind === 'settled') {
-        assert.equal(result.action, 'payment', label);
+        assert.equal(result.action, 'ask', label); // read back first
+        assert.equal(say('haan').action, 'payment', label);
         assert.equal(ledger.balanceOf('Ramesh'), 0, label);
       } else {
         assert.equal(result.action, kind, label);
@@ -293,7 +297,8 @@ test('"paid everything" settles whatever is due without an amount', () => {
   const { ledger, say } = conversation('Sunita');
   say('Sunita ko 120 udhaar');
   say('Sunita ko 80 udhaar');
-  const paid = say('Sunita ne poora paisa de diya');
+  assert.equal(say('Sunita ne poora paisa de diya').action, 'ask'); // read back first
+  const paid = say('haan');
   assert.equal(paid.action, 'payment');
   assert.equal(paid.entry.amount, 200);
   assert.equal(ledger.balanceOf('Sunita'), 0);
@@ -314,7 +319,8 @@ test('"Ramesh paid in full" clears the whole account, in many phrasings', () => 
     say('Ramesh ko 300 udhaar');
     say('Ramesh ko 150 udhaar');
     say('Sunita ko 120 udhaar');
-    const result = say(text, lang);
+    assert.equal(say(text, lang).action, 'ask', text); // read back first
+    const result = say(lang === 'en' ? 'yes' : 'haan', lang);
     assert.equal(result.action, 'payment', text);
     assert.equal(result.entry.amount, 450, text);
     assert.equal(ledger.balanceOf('Ramesh'), 0, text);

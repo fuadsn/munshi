@@ -471,11 +471,12 @@ function handleUtterance(input, ledger) {
       // "Imran ne kitna diya", "how much has Imran paid": what came in, then what is left.
       const words = frame.tokens || [];
       const asked = words.some((t) => ['kitna', 'kitne', 'kitni', 'कितना', 'कितने', 'कितनी', 'much'].includes(t));
-      const owed = words.some((t) => ['owe', 'owes', 'baaki', 'baki', 'बाकी', 'bakaya', 'बकाया', 'due', 'left'].includes(t));
+      const owed = words.some((t) => ['owe', 'owes', 'baaki', 'baki', 'बाकी', 'bakaya', 'बकाया', 'due', 'left', 'dena', 'dene', 'देना', 'देने'].includes(t)) ||
+        words.some((t, i) => t === 'to' && ['pay', 'give'].includes(words[i + 1])); // "has to pay" is what is due
       if (asked && !owed) {
         const key = (ledger.findCustomer(account.name) || {}).key;
         const sum = (types) => ledger.entries.filter((e) => e.key === key && types.includes(e.type)).reduce((n, e) => n + e.paise, 0) / 100;
-        if (words.some((t) => ['paid', 'pay', 'diya', 'diye', 'di', 'jama', 'chukaya', 'chukaye', 'दिया', 'दिए', 'दी', 'जमा', 'चुकाया', 'चुकाए', 'gave', 'given', 'returned', 'repaid'].includes(t))) {
+        if (words.some((t) => ['paid', 'pay', 'diya', 'diye', 'di', 'jama', 'chukaya', 'chukaye', 'दिया', 'दिए', 'दी', 'जमा', 'चुकाया', 'चुकाए', 'gave', 'given', 'returned', 'repaid', 'kam', 'कम', 'cut', 'kata', 'kate', 'कटा', 'कटे', 'katauti', 'कटौती'].includes(t))) {
           return done('balance', 'paidSoFar', { name: account.name, paid: sum(['payment']), balance }, { heard, focus: account.name });
         }
         if (words.some((t) => ['took', 'taken', 'take', 'liya', 'liye', 'li', 'लिया', 'लिए', 'ली'].includes(t))) {

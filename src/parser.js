@@ -354,7 +354,8 @@ function summaryKind(tokens) {
   // "how much does each person owe", "har kisi ka kitna baaki", "kaun kitna deta hai": everyone, listed.
   const everyone = /(?:^| )(?:each|every|everyone|everybody|har|harek|sabhi|हर|हरेक|सभी)(?: |$)/.test(s) ||
     /^(?:who owes what|kaun kitna|कौन कितना)/.test(s);
-  if (everyone && /(?:owe|owes|baa?ki|बाकी|kitna|कितना|how much|what|due|udhaa?r|उधार|deta|dena|देता|देना|paid)/.test(s)) return 'all';
+  if (everyone && /(?:^| )(?:paid|pay|diya|diye|jama|chukaya|दिया|दिए|जमा|चुकाया)(?: |$)/.test(s) && !/(?:owe|baa?ki|बाकी|due|dena|देना)/.test(s)) return 'allPaid';
+  if (everyone && /(?:owe|owes|baa?ki|बाकी|kitna|कितना|how much|what|due|udhaa?r|उधार|deta|dena|देता|देना)/.test(s)) return 'all';
   for (const [kind, patterns] of SHOP_QUESTIONS) {
     if (patterns.some(pattern => pattern.test(s))) return kind;
   }
@@ -586,12 +587,19 @@ function parseTokens(tokens, opts, endsAsQuestion) {
 
   // "Ramesh ka udhaar se 100 cut karo", "100 kam karo", "reduce Ramesh by 100": off the balance,
   // so a payment, always read back first.
+  // Only as an instruction: "100 cut karo / kaat do / kam kar do", "cut 100 from Ramesh", "Ramesh minus 100",
+  // "take 100 off". Not "kam daam pe", "bijli cut hai", "hair cut on credit".
+  const DO_IT = ['karo', 'kar', 'kardo', 'kariye', 'kijiye', 'kijie', 'karna', 'do', 'de', 'dena', 'dijiye', 'lo', 'lijiye', 'le',
+    'करो', 'कर', 'करना', 'कीजिए', 'दो', 'दे', 'देना', 'दीजिए', 'लो', 'लीजिए', 'ले'];
+  const reduceAt = tokens.findIndex((t, i) => L.matches(L.REDUCE, t) && (
+    i === tokens.length - 1 || DO_IT.includes(tokens[i + 1]) || i === 0 || t === 'minus' || t === 'माइनस' ||
+    (t === 'off' && i > 0 && (isDigits(tokens[i - 1]) || L.matches(L.CURRENCY, tokens[i - 1])))));
+  const reduceDenied = reduceAt > 0 && ['na', 'ना', 'mat', 'मत', 'nahi', 'नहीं', 'not', 'dont', "don't", 'never'].includes(tokens[reduceAt - 1]);
   let reduced = false;
-  if (name && has(L.REDUCE) && !has(L.NEGATION) && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || !intent ||
+  if (name && reduceAt !== -1 && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || !intent ||
     (intent === INTENTS.BALANCE && amount))) {
-    intent = INTENTS.PAYMENT;
-    full = false;
-    reduced = true;
+    if (has(L.NEGATION) || reduceDenied) { intent = null; full = false; } // "na kaatna", "mat kaato": nothing
+    else { intent = INTENTS.PAYMENT; full = false; reduced = true; }
   }
 
   // "I owe Suraj 200", "note I owe Suraj", "what we owe Suraj": the shop owes him. Never an entry.

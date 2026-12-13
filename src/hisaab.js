@@ -48,6 +48,14 @@ function shopSummary(ledger, kind, now = Date.now()) {
     else account.firstCredit = Math.min(account.firstCredit, at);
   }
 
+  // "how much has everyone paid": each person's payments, biggest first.
+  if (kind === 'allPaid') {
+    const paid = new Map();
+    for (const e of ledger.entries) if (e.type === 'payment') paid.set(e.key, (paid.get(e.key) || 0) + e.paise);
+    const customers = [...paid].sort((a, b) => b[1] - a[1]).slice(0, 30)
+      .map(([key, paise]) => ({ name: ledger.customers.get(key).name, balance: paise / 100 }));
+    return { kind, customers };
+  }
   const owing = [...accounts.values()].filter(a => a.paise > 0);
   if (kind === 'outstanding') {
     const total = owing.reduce((sum, a) => sum + a.paise, 0);
@@ -60,7 +68,7 @@ function shopSummary(ledger, kind, now = Date.now()) {
   const ranked = kind === 'overdue'
     ? owing.filter(a => since(a) <= now - 30 * DAY).sort((a, b) => since(a) - since(b))
     : owing.sort((a, b) => b.paise - a.paise);
-  const customers = ranked.slice(0, kind === 'all' ? 12 : 3).map(a => ({ name: a.name, balance: a.paise / 100 }));
+  const customers = ranked.slice(0, kind === 'all' ? 30 : 3).map(a => ({ name: a.name, balance: a.paise / 100 }));
   return { kind, customers };
 }
 

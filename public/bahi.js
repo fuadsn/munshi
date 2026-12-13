@@ -248,8 +248,8 @@
     } else if (kind === 'summary') {
       const k = c.summary && c.summary.kind;
       const label = (lang() === 'en'
-        ? { today: "Today's account", yesterday: "Yesterday's account", week: 'This week', month: 'This month', outstanding: 'Total owed', overdue: 'Owing 30+ days', all: 'Everyone owes' }
-        : { today: 'Aaj ka hisaab', yesterday: 'Kal ka hisaab', week: 'Is hafte', month: 'Is mahine', outstanding: 'Kul baaki', overdue: '30+ din purana', all: 'Sab ka baaki' })[k]
+        ? { today: "Today's account", yesterday: "Yesterday's account", week: 'This week', month: 'This month', outstanding: 'Total owed', overdue: 'Owing 30+ days', all: 'Everyone owes', allPaid: 'Everyone paid' }
+        : { today: 'Aaj ka hisaab', yesterday: 'Kal ka hisaab', week: 'Is hafte', month: 'Is mahine', outstanding: 'Kul baaki', overdue: '30+ din purana', all: 'Sab ka baaki', allPaid: 'Sab ne diya' })[k]
         || (lang() === 'en' ? 'Who owes most' : 'Sabse zyada baaki');
       const people = (c.summary && c.summary.customers) || [];
       parts = slip({ label, title: people.length ? '' : (c.question || $('replyText').textContent || '') });
