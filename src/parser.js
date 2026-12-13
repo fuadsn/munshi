@@ -552,7 +552,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   // is done: "vasool karne hain" is still owed, which stays credit.
   const VASOOL = ['vasool', 'wasool', 'vasul', 'वसूल', 'collected', 'recovered'];
   const DONE = ['kiya', 'kiye', 'liya', 'liye', 'lie', 'hua', 'hue', 'gaya', 'gaye', 'किया', 'किए', 'किये', 'लिया', 'लिए', 'हुआ', 'हुए', 'गया', 'गए', 'लिये', 'collected', 'recovered'];
-  const LATER = ['jayega', 'jaayega', 'jayegi', 'jaenge', 'jayenge', 'hoga', 'honge', 'karna', 'karne', 'karenge', 'karunga', 'lena', 'lene', 'lenge', 'jana', 'jaana', 'jani', 'जाएगा', 'जायेगा', 'होगा', 'होंगे', 'करना', 'करने', 'करेंगे', 'करूंगा', 'लेना', 'लेने', 'लेंगे', 'जाना', 'जानी', 'जाने', 'jaane', 'jane', 'will', 'yet', 'pending'];
+  const LATER = ['jayega', 'jaayega', 'jayegi', 'jaenge', 'jayenge', 'hoga', 'honge', 'karna', 'karne', 'karenge', 'karunga', 'lena', 'lene', 'lenge', 'jana', 'jaana', 'jani', 'जाएगा', 'जायेगा', 'होगा', 'होंगे', 'करना', 'करने', 'करेंगे', 'करूंगा', 'लेना', 'लेने', 'लेंगे', 'जाना', 'जानी', 'जाने', 'jaane', 'jane', 'जाएंगे', 'जायेंगे', 'जाएगी', 'जायेगी', 'jaayenge', 'jaayega', 'will', 'yet', 'pending'];
   const vasool = tokens.some((t) => VASOOL.includes(t));
   if (vasool && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || (!intent && name)) && role !== 'recipient') {
     // Done: money came in. Still to come ("vasool karna hai", "kal vasool ho jayega"): ask.

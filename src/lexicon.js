@@ -184,7 +184,7 @@ const NEW_ACCOUNT = wordClass('new naya nayi नया नई');
 // "clear hai" describes the account; it is not an instruction to settle it.
 const STATE_AFTER_SETTLE = wordClass('hai hain he है हैं');
 // A question about the book must never change the book.
-const QUESTION_START = wordClass('is are was were did does has kya क्या');
+const QUESTION_START = wordClass('is are was were did does has have had kya क्या'); // never 'do': Hinglish "do sau" is 200
 // ...but "Can you add 200 to Ramesh?" is a request, whatever its punctuation.
 const REQUEST_START = wordClass('can could would will please kindly');
 
