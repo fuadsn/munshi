@@ -57,10 +57,11 @@
         <span id="handsFreeLabel" data-i18n="handsFree"></span>
         <span id="handsFreeStatus" role="status" data-i18n="handsFreeOff"></span>
       </label>
-      <div class="b-ear" id="earRow" role="group" aria-label="Speech recogniser" hidden>
-        <button type="button" data-ear="browser" aria-pressed="false">Chrome</button>
-        <button type="button" data-ear="stream" aria-pressed="false">Sarvam</button>
-      </div>
+      <label class="b-wake b-ear" id="earRow" hidden>
+        <span class="ear-chrome">Chrome</span>
+        <input type="checkbox" role="switch" id="earToggle" aria-label="Sarvam (off: Chrome)">
+        <span class="ear-sarvam">Sarvam</span>
+      </label>
       </div>
     </div>
   </div>

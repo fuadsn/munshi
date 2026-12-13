@@ -1973,22 +1973,23 @@
   // Desktop: a switch between Chrome's own recogniser and Sarvam's, beside the wake word.
   function initEarSwitch() {
     const row = $('earRow');
-    const buttons = [...row.querySelectorAll('button')];
+    const toggle = $('earToggle');
     const streamOk = () => Boolean(window.MunshiStreamEar && window.MunshiStreamEar.status() === 'ready' && state.serverSpeech);
     const show = () => {
-      buttons.forEach((b) => {
-        b.setAttribute('aria-pressed', String(state.speech === b.dataset.ear));
-        b.disabled = b.dataset.ear === 'stream' ? !streamOk() : !SpeechRecognition;
-      });
+      row.dataset.ear = state.speech;
+      toggle.checked = state.speech === 'stream';
+      toggle.disabled = !streamOk() || !SpeechRecognition; // only one ear here: nothing to switch
     };
-    buttons.forEach((b) => b.addEventListener('click', () => {
-      if (b.disabled || state.speech === b.dataset.ear) return;
-      stopListening();
-      try { localStorage.setItem(EAR_KEY, b.dataset.ear); } catch (_) { /* private mode */ }
-      state.speech = b.dataset.ear;
-      warmStream();
+    toggle.addEventListener('change', () => {
+      const want = toggle.checked ? 'stream' : 'browser';
+      if (state.speech !== want) {
+        stopListening();
+        try { localStorage.setItem(EAR_KEY, want); } catch (_) { /* private mode */ }
+        state.speech = want;
+        warmStream();
+      }
       show();
-    }));
+    });
     row.hidden = false;
     show();
   }
