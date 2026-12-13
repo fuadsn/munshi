@@ -91,6 +91,7 @@ const TEMPLATES = {
     undone: ({ name, amount, type }) =>
       `पिछली एंट्री हटा दी: ${name}, ${money(amount)} रुपये ${entryLabel.hi[type]}।`,
     nothingToUndo: () => 'हटाने के लिए कोई एंट्री नहीं है।',
+    notFoundAsk: ({ name }) => `${name} नाम का कोई खाता नहीं मिला। नाम फिर से बोलिए?`,
     notFound: ({ name, suggestion }) =>
       `${name} नाम का कोई खाता नहीं मिला।${suggestion ? ` क्या आपका मतलब ${suggestion} था?` : ''}`,
     confirmName: ({ name, spoken }) => `${spoken} नाम का कोई खाता नहीं है। क्या आपका मतलब ${name} है? हां या नहीं बोलिए।`,
@@ -152,6 +153,7 @@ const TEMPLATES = {
     undone: ({ name, amount, type }) =>
       `Removed the last entry: ${name}, ${money(amount)} rupees ${entryLabel.en[type]}.`,
     nothingToUndo: () => 'There is no entry to remove.',
+    notFoundAsk: ({ name }) => `I couldn't find an account for ${name}. Say the name again?`,
     notFound: ({ name, suggestion }) =>
       `I could not find an account for ${name}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
     confirmName: ({ name, spoken }) => `There is no account for ${spoken}. Did you mean ${name}? Say yes or no.`,

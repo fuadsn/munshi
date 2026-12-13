@@ -659,6 +659,15 @@
   checkRoute();
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', checkRoute);
 
+  // Nothing heard after a tap: say so, and listen once more (once per tap, so a quiet shop never loops).
+  let sayAgainLeft = 0;
+  function askAgainAloud() {
+    if (sayAgainLeft <= 0 || document.hidden) { showNotice(t('micNoSpeech')); return; }
+    sayAgainLeft -= 1;
+    showNotice(t('sayAgain'));
+    speak(t('sayAgain'), () => { if (micAvailable()) useMic(); });
+  }
+
   // Stop the reply, and one about to start (the owner took the mic).
   function hush() {
     speak.current = null;
@@ -1127,6 +1136,7 @@
     if (state.speech === 'browser') hintPhrases(recognition);
     let heardAnything = false;
     let failed = false;
+    let silent = false;
     const streaming = state.speech === 'stream';
     // Ending before the recogniser does: abort() drops what it still holds,
     // stop() lets it deliver a final result first.
@@ -1173,6 +1183,7 @@
       let key = MIC_ERRORS[event.error];
       if (key === 'micNetwork' && isBrave) key = 'micBrave';
       failed = true;
+      if (key === 'micNoSpeech') { silent = true; return; } // asked again aloud when the ear closes
       if (key) showNotice(t(key));
       if (key && key !== 'micNoSpeech') el.typing.open = true;
     };
@@ -1182,8 +1193,9 @@
       if (!sentence.end(failed)) clearCard();
       if (streaming) warmStream();
       // The recogniser can stop without a result or an error (silence, a tab
-      // switch). Never leave the person looking at a mic that did nothing.
-      if (!heardAnything && !failed) showNotice(t('micNoSpeech'));
+      // switch). Never leave the person looking at a mic that did nothing:
+      // ask again aloud and listen once more.
+      if (!heardAnything && (!failed || silent)) askAgainAloud();
       renderMic();
     };
 
@@ -1622,7 +1634,7 @@
     showVoiceSupportNotice();
   }
 
-  el.mic.addEventListener('click', useMic);
+  el.mic.addEventListener('click', () => { sayAgainLeft = 1; useMic(); });
   el.mic.addEventListener('pointerdown', getReady);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && !state.recorder) releaseMic();

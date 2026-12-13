@@ -432,7 +432,13 @@ function handleUtterance(input, ledger) {
     heard,
     pending: { ask: 'confirm', intent: forIntent, name: nearMiss, spoken: name, amount, full: frame.full },
   });
-  const notFound = () => done('not_found', 'notFound', { name }, { heard });
+  // A name not in the book: say so and ask for the name again (twice at most), keeping the rest of the sentence.
+  const notFound = () => {
+    const tries = (pending && pending.ask === 'name' && pending.tries) || 0;
+    // Money for a name we never found is read back once the name is said again.
+    const again = tries < 2 ? { ask: 'name', intent, amount, tries: tries + 1, ...(amount ? { uncertain: true } : {}) } : null;
+    return done('not_found', again ? 'notFoundAsk' : 'notFound', { name }, { heard, pending: again });
+  };
   // "'Ramesh' → name" becomes "'Ramesh' → existing account" once it is looked up.
   const noteName = (text) => {
     const at = why.findIndex((w) => w.endsWith('→ name'));
