@@ -514,7 +514,7 @@ function parseUtterance(text, opts = {}) {
     // "രമേശ് paid 125 rupees": what the shared reader makes of it, only ever read back.
     // Not for a promise ("നാളെ 100 pay ചെയ്യും"), a refusal, or a name the shared reader ran into goods ("രമേശിന് milk").
     if (!heard.some(t => /[a-z]/i.test(t))) return own; // all Malayalam: the Malayalam reader's word is final
-    if (heard.some(t => /^(?:നാളെ|പിന്നെ|tomorrow|എൻട്രി|മായ്ക്കൂ|പൈസ|കിലോ|ലിറ്റർ|ഗ്രാം)$|(?:ും|ണ്ട|ണ്ട്|ില്ല|രുത്|രുതേ|ാൽ|ാൻ)$/.test(t))) return own;
+    if (heard.some(t => /^(?:നാളെ|പിന്നെ|tomorrow|എൻട്രി|മായ്ക്കൂ|പൈസ|കിലോ|ലിറ്റർ|ഗ്രാം)$|(?:ും|ണ്ട|ണ്ട്|ില്ല|രുത്|രുതേ|ാൽ)$|^ചെയ്യാൻ$/.test(t))) return own;
     const shared = parseUtterance(text, { ...opts, shared: true });
     if (!shared.name || /\s/.test(shared.name)) return own;
     if (shared.name && shared.setTo != null) return shared; // "set രമേശിന്റെ balance to 350": asked before anything is written
@@ -549,7 +549,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     (endsAsQuestion && !L.matches(L.REQUEST_START, tokens[0])) ||
     (tokens.length > 1 && (last === 'kya' || last === 'क्या')) || tagged ||
     // "kab diye the", "जमा किए थे क्या जी": asking, not telling
-    tokens.some((t) => ['kab', 'कब', 'when'].includes(t)) ||
+    tokens.some((t) => ['kab', 'कब'].includes(t)) || (tokens[0] === 'when') || tokens.some((t, i) => t === 'when' && tokens[i + 1] === 'did') ||
     (tokens.length > 2 && ['kya', 'क्या'].includes(tokens[tokens.length - 2]) && ['ji', 'जी', 'bhai', 'na', 'ना'].includes(last));
   const has = (cls) => tokens.some((t) => L.matches(cls, t));
   const indexOf = (cls) => tokens.findIndex((t) => L.matches(cls, t));
@@ -930,17 +930,27 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     // "sau rupaye kam diye": paid short. Not a payment of 100: nothing written.
     ...(tokens.some((t, i) => ['kam', 'कम', 'less'].includes(t) && ['diye', 'diya', 'दिए', 'दिये', 'दिया', 'di', 'दी', 'paid', 'gave'].includes(tokens[i + 1] || ''))
       ? { intent: null, negated: true } : {}),
-    // Cancelled, refused, failed, maybe, or still to be done ("jama karwana hai"): nothing happened yet.
-    ...((intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) && (
-      tokens.some((t) => ['cancel', 'cancelled', 'radd', 'रद्द', 'refused', 'refuse', 'refuses', 'mana', 'मना', 'inkaar', 'इनकार',
-        'failed', 'fail', 'फेल', 'declined', 'bounce', 'bounced', 'may', 'might', 'maybe', 'shayad', 'शायद'].includes(t)) ||
-      tokens.some((t, i) => /^(kar|karw|le|de|lauta|chuka|jama|कर|ले|दे|लौटा|चुका)\S*(na|ना)$/.test(t) && ['hai', 'hain', 'है', 'हैं'].includes(tokens[i + 1] || '')))
+    // Cancelled or refused: nothing happened.
+    ...((intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) &&
+      tokens.some((t) => ['cancel', 'cancelled', 'radd', 'रद्द', 'refused', 'refuse', 'refuses', 'mana', 'मना', 'inkaar', 'इनकार'].includes(t))
       ? { intent: null, negated: true } : {}),
+    // A failed payment, unless money was paid another way ("cash mein diye, UPI fail ho gaya").
+    ...(intent === INTENTS.PAYMENT && tokens.some((t) => ['failed', 'fail', 'फेल', 'declined', 'bounce', 'bounced'].includes(t)) &&
+      !tokens.some((t) => ['paid', 'gave', 'diye', 'diya', 'दिए', 'दिया', 'दिये', 'cash', 'कैश', 'नकद', 'nakad'].includes(t))
+      ? { intent: null, negated: true } : {}),
+    // Maybe, or still to be done ("may pay 50", "jama karwana hai", "udhaar dena hai"): nothing yet; say the balance.
+    ...((intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) && (
+      tokens.some((t, i) => ['may', 'might'].includes(t) && ['pay', 'give', 'take', 'return', 'clear'].includes(tokens[i + 1] || '')) ||
+      tokens.some((t) => ['maybe', 'shayad', 'शायद'].includes(t)) ||
+      tokens.some((t, i) => /^(kar|karw|le|de|lauta|chuka|jama|कर|ले|दे|लौटा|चुका)\S*(na|ना)$/.test(t) && ['hai', 'hain', 'है', 'हैं'].includes(tokens[i + 1] || '')))
+      ? (name ? { intent: INTENTS.BALANCE } : { intent: null, negated: true }) : {}),
+    // "Suresh owes 100 less than before": 100 off, read back.
+    ...(intent === INTENTS.CREDIT && tokens.includes('less') ? { intent: INTENTS.PAYMENT, uncertain: true } : {}),
     // "dikhao / show / batao": look it up, never write it.
     ...((intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) && name &&
       tokens.some((t) => ['show', 'dikhao', 'dikha', 'दिखाओ', 'दिखा', 'batao', 'बताओ', 'check'].includes(t)) ? { intent: INTENTS.BALANCE } : {}),
-    // "Ramesh was paid 100 by me": the shop paid him. Read back.
-    ...(intent === INTENTS.PAYMENT && tokens.some((t, i) => t === 'was' && tokens[i + 1] === 'paid') ? { uncertain: true } : {}),
+    // "Ramesh was paid 100 by me": the shop paid him, not the other way. Ask which.
+    ...(intent === INTENTS.PAYMENT && tokens.some((t, i) => t === 'was' && tokens[i + 1] === 'paid') ? { intent: null } : {}),
     // Clearing a whole balance with no amount said ("Imran cleared", "udhaar chukta") always reads back first.
     ...(intent === INTENTS.PAYMENT && full && !amount ? { uncertain: true } : {}),
   };
