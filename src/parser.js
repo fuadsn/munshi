@@ -548,6 +548,12 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const SPEAKER_DOES = ['i', 'we', 'maine', 'mene', 'humne', 'hamne', 'मैंने', 'मैने', 'हमने'];
   const speakerDoes = tokens.some((t) => SPEAKER_DOES.includes(t));
   const speakerGot = tokens.some((t) => ['mujhe', 'mujhko', 'hume', 'humein', 'hamein', 'मुझे', 'मुझको', 'हमें'].includes(t));
+  // "Suraj se 140 ka udhaar vasool kiya": collected, so money came in. Only once it
+  // is done: "vasool karne hain" is still owed, which stays credit.
+  const VASOOL = ['vasool', 'wasool', 'vasul', 'वसूल', 'collected', 'recovered'];
+  const DONE = ['kiya', 'kiye', 'liya', 'liye', 'lie', 'hua', 'hue', 'ho', 'gaya', 'gaye', 'किया', 'किए', 'किये', 'लिया', 'लिए', 'हुआ', 'हुए', 'गया', 'गए', 'collected', 'recovered'];
+  if (intent === INTENTS.CREDIT && role === 'source' && tokens.some((t) => VASOOL.includes(t)) && tokens.some((t) => DONE.includes(t))) intent = INTENTS.PAYMENT;
+
   // Udhaar *from* someone is the shop borrowing ("Ramesh se 120 udhaar liya / laaye / mila",
   // "I borrowed 150 from Ramesh"), unless it is coming back ("udhaar wapas mila", "vasool").
   const BACK = ['wapas', 'vapas', 'वापस', 'vasool', 'wasool', 'वसूल', 'back', 'returned', 'return', 'recovered', 'collected',
@@ -575,8 +581,12 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     full = false;
   }
 
+  // "...100 chukaye to ab kitna baaki hai", "what does Ramesh still owe after paying 50":
+  // a how-much with a still-owed word is a question, with or without the "?".
+  const asksBalance = tokens.some((t) => ['kitna', 'kitne', 'kitni', 'कितना', 'कितने', 'कितनी', 'how', 'what'].includes(t)) &&
+    tokens.some((t) => ['baaki', 'baki', 'बाकी', 'बाक़ी', 'owe', 'owes', 'bacha', 'bache', 'बचा', 'बचे', 'left', 'balance'].includes(t));
   // A question gets an answer (the balance or the total), never an entry or an undo.
-  if (isQuestion && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || intent === INTENTS.UNDO)) {
+  if ((isQuestion || asksBalance) && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || intent === INTENTS.UNDO)) {
     intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
     full = false;
   }
