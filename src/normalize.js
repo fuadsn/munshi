@@ -49,7 +49,12 @@ function normalizeText(input) {
   // "200rs" -> "200 rs", "rs200" -> "rs 200".
   s = s.replace(/(\d)(?=\p{L})/gu, '$1 ').replace(/([\p{L}\p{M}])(?=\d)/gu, '$1 ');
 
-  return s.replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s+/g, ' ').trim();
+  // "सूरज ने 200 पे किया": English "pay" in Devanagari, before a finished "did".
+  // पे is also "on" ("खाते पे कर दो", "नाम पे"), so only when no one is the
+  // receiver (को), the speaker is not the payer and it is not an order ("कर दो").
+  if (/(^| )(?:को|ko|नाम|naam|खाते|khate|khata|खाता|account|मैंने|मैने|maine|mene|हमने|humne|hamne|मैं|main|i|we|hum|हम)( |$)/.test(s)) return s;
+  return s.replace(/(^| )(?:पे|pe)(?= (?:किया|किए|किये|kiya|kiye|कर दिया|कर दिए|kar diya|kar diye)(?: |$))/g, '$1pay');
 }
 
 function tokenize(input) {

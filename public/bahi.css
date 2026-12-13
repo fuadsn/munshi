@@ -85,6 +85,7 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
   font-family: Newsreader, serif; font-size: 22px; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; background: #f3e3b5; }
 .b-foot .b-c1 { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .b-jod { font-family: 'Tiro Devanagari Hindi', serif; font-weight: 400; }
+.b-jod.en { font-family: Newsreader, serif; }
 .b-note { font-family: 'Anek Latin', sans-serif; font-size: 12px; font-weight: 500; color: #6f5034; }
 .b-dbl { display: inline-block; padding: 3px 0 1px; border-top: 1px solid currentColor; border-bottom: 3px double currentColor; }
 .b-dbl:empty { display: none; }
@@ -163,6 +164,8 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
   .b-title { font-size: 22px; }
   .b-sub { display: none; }
   .bahi .lang-switch button, .b-link { white-space: nowrap; }
+  /* the phone shows only the book and the mic: no typing line, no shop link */
+  .bahi #bShopBtn, .bahi #bTypeSlot { display: none; }
   .b-brand { gap: 10px; }
   .b-tools { gap: 12px; }
   .b-link { font-size: 13px; }
@@ -190,3 +193,6 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
   .bahi #typeInput { text-align: left; }
   .b-pillrow { justify-content: center; }
 }
+
+.b-sumrow { display: flex; justify-content: space-between; gap: 24px; max-width: 420px; margin: 0 auto; width: 100%; }
+.b-sumrow .amt { color: #ffc93c; font-variant-numeric: tabular-nums; }

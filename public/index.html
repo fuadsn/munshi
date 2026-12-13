@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d5a44">
+  <meta name="theme-color" content="#7e1a12">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <meta name="description" content="Munshi: a voice-first credit ledger for small shops. Speak in Hindi or English.">
   <title>Munshi · मुंशी</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f5c46'/%3E%3Crect x='25' y='12' width='14' height='26' rx='7' fill='%23fff'/%3E%3Cpath d='M18 31a14 14 0 0 0 28 0M32 45v8M24 53h16' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400..600&family=Anek+Latin:wght@400..700&family=Anek+Devanagari:wght@400..700&family=Tiro+Devanagari+Hindi&display=swap">
@@ -22,7 +22,7 @@
         <button type="button" class="b-back" id="bBack"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="bBackTxt">Aaj</span></button>
         <span class="b-title">Munshi</span><span class="b-sub" id="bShop"></span>
       </div>
-      <div class="b-tools" id="bTools"><button type="button" class="b-link" id="bShopBtn">Dukaan aur UPI</button></div>
+      <div class="b-tools" id="bTools"><button type="button" class="b-link" id="bShopBtn" data-short="UPI">Dukaan aur UPI</button></div>
     </header>
     <section class="b-stats">
       <span class="b-lab" id="bL_total">Kul baaki</span><span class="b-lab r" id="bL_people">Log</span><span class="b-lab r" id="bL_today">Aaj</span><span class="b-lab r s3" id="bL_old">30+ din</span>
@@ -31,7 +31,7 @@
     </section>
     <div class="b-spread">
       <section class="b-page left" id="bLeft">
-        <div class="b-ph"><span class="b-kick" id="bLeftKick">AAJ KA PANNA</span><span>॥ शुभ लाभ ॥</span><span class="b-sp"></span></div>
+        <div class="b-ph"><span class="b-kick" id="bLeftKick">AAJ KA PANNA</span><span id="bLeftTitle">॥ शुभ लाभ ॥</span><span class="b-sp"></span></div>
         <div class="b-cols" id="bLeftCols"></div>
         <div class="b-rule2" aria-hidden="true"></div>
         <i class="b-vr v0" aria-hidden="true"></i><i class="b-vr v2" aria-hidden="true"></i><i class="b-vr v3" aria-hidden="true"></i>
@@ -66,7 +66,7 @@
       </div>
     </div>
     <div class="lang-switch" role="group" aria-label="Language" id="langSwitch">
-      <button type="button" data-lang="hi" lang="hi">हिंदी / Hinglish</button>
+      <button type="button" data-lang="hi" lang="hi">हिंदी</button>
       <button type="button" data-lang="en" lang="en">English</button>
     </div>
   </header>

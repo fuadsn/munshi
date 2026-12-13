@@ -1,7 +1,7 @@
 /* Munshi service worker: the app opens even on a dropped connection.
  * Network first, so a fresh deploy always wins; the cache is only the fallback.
  * /api/ calls and other origins are never touched. */
-const CACHE = 'munshi-shell-v4';
+const CACHE = 'munshi-shell-v5';
 const SHELL = ['/', '/styles.css', '/i18n.js', '/vad.js', '/core.js', '/card.js', '/ear-vosk.js', '/ear-sarvam.js', '/handsfree.js', '/upi.js', '/upi-scanner.js', '/upi-setup.js', '/app.js', '/bahi.js', '/bahi.css',
   '/onboarding.js', '/manifest.webmanifest', '/icon.svg',
   '/proof', '/proof/proof.css', '/proof/bench.js', '/proof/proof.js', '/proof/sentences.json'];

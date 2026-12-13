@@ -73,7 +73,7 @@ const PAY_STRONG = wordClass(
 // (finale spec 4): "Ramesh ko 200 karza" asks "udhaar ya jama?", the answer is
 // remembered in the ledger's memory.words, and the next "karza" needs no question.
 const CREDIT_STRONG = wordClass(
-  'udhaar udhar udhari udhaari credit loan loans borrowed borrow borrows borrowing charge charged charges debit debited उधार उधारी क्रेडिट लोन',
+  'udhaar udhar udhari udhaari udaar udhra उदार credit loan loans borrowed borrow borrows borrowing charge charged charges debit debited उधार उधारी क्रेडिट लोन',
   ['കടം', 'കടമ', 'പറ്റ്', 'പറ്റിൽ', 'പറ്റില'],
 );
 

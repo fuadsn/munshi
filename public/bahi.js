@@ -35,7 +35,8 @@
       nowOwes: (n, v) => `${n} ka baaki ab ₹${v}`, balOf: (n) => `${n} ka baaki`, lit: 'Dono panno par chamak raha hai', remind: 'Yaad dilao',
       notYet: (n) => (n ? `${n} · abhi likha nahi` : 'Abhi likha nahi'), miss: 'Samjha nahi · likha nahi', summary: 'Aaj ka hisaab',
       remindOf: (n) => `Yaad dilao · ${n}`, ready: 'Sandesh taiyaar hai', send: 'WhatsApp par bhejo', later: 'Rehne do',
-      udhaar: 'Udhaar', jama: 'Jama', drawer: 'Dukaan aur UPI', close: 'Band karo',
+      shubh: '॥ शुभ लाभ ॥', jod: 'जोड़',
+      udhaar: 'Udhaar', jama: 'Jama', yes: 'Haan', no: 'Nahi', drawer: 'Dukaan aur UPI', close: 'Band karo',
     },
     en: {
       total: 'Total owed', people: 'People', today: 'Today', old: '30+ days', shop: 'Shop and UPI', back: 'Today',
@@ -49,7 +50,8 @@
       nowOwes: (n, v) => `${n} now owes ₹${v}`, balOf: (n) => `${n}'s balance`, lit: 'Lit up on both pages', remind: 'Remind',
       notYet: (n) => (n ? `${n} · not written yet` : 'Not written yet'), miss: 'Not understood · nothing written', summary: "Today's account",
       remindOf: (n) => `Reminder · ${n}`, ready: 'Message ready', send: 'Send on WhatsApp', later: 'Not now',
-      udhaar: 'Credit', jama: 'Paid', drawer: 'Shop and UPI', close: 'Close',
+      shubh: '॥ Shubh Labh ॥', jod: 'Total',
+      udhaar: 'Credit', jama: 'Paid', yes: 'Yes', no: 'No', drawer: 'Shop and UPI', close: 'Close',
     },
   };
   const lang = () => (document.documentElement.lang === 'en' ? 'en' : 'hi');
@@ -83,7 +85,7 @@
   }
   function cols(node, names) { node.replaceChildren(...names.map((n, i) => el('span', 'b-c' + i, n))); }
   function foot(node, note, v2, v3, v3cls) {
-    const c1 = el('span', 'b-c1'); c1.append(el('span', 'b-jod', 'जोड़'), el('span', 'b-note', note));
+    const c1 = el('span', 'b-c1'); c1.append(el('span', 'b-jod' + (lang() === 'en' ? ' en' : ''), t('jod')), el('span', 'b-note', note));
     const c2 = el('span', 'b-c2 red'); c2.append(el('span', 'b-dbl', v2));
     const c3 = el('span', 'b-c3 ' + v3cls); c3.append(el('span', 'b-dbl', v3));
     node.replaceChildren(el('span', 'b-c0'), c1, c2, c3);
@@ -112,6 +114,7 @@
 
     // left: today's page
     $('bLeftKick').textContent = t('todayPage');
+    $('bLeftTitle').textContent = t('shubh');
     cols($('bLeftCols'), T[L].leftCols);
     $('bLeftRows').replaceChildren(...today.map((e) => row(
       [hhmm(e.at), e.name, isPay(e) ? '' : m(e.amount), isPay(e) ? m(e.amount) : ''],
@@ -142,7 +145,7 @@
       foot($('bRightFoot'), t('footBaaki', m(person.balance)),
         m(list.filter((e) => !isPay(e)).reduce((a, e) => a + e.amount, 0)), m(list.filter(isPay).reduce((a, e) => a + e.amount, 0)), 'blue');
     } else {
-      $('bRightTitle').textContent = '॥ शुभ लाभ ॥';
+      $('bRightTitle').textContent = t('shubh');
       cols($('bRightCols'), T[L].peopleCols);
       $('bRightRows').replaceChildren(...customers.map((c) => row(
         [dmon(c.lastAt), c.name, '', c.balance ? m(Math.abs(c.balance)) : '—'],
@@ -211,7 +214,8 @@
     if (typing) {
       parts = [el('div', 'b-label', t('typing')), el('div', 'b-hint', t('typeHint'))];
     } else if (mic.listening || kind === 'forming' || kind === 'listening') {
-      parts = [el('div', 'b-label', mic.busy ? t('thinking') : t('listen')), words(c?.live || '', c, true)];
+      const ear = { stream: 'Sarvam', browser: 'Chrome', offline: 'offline', server: 'Sarvam' }[mic.ear] || '';
+      parts = [el('div', 'b-label', (mic.busy ? t('thinking') : t('listen')) + (ear ? ` · ${ear}` : '')), words(c?.live || '', c, true)];
     } else if (mic.busy) {
       parts = [el('div', 'b-label', t('thinking'))];
     } else if (kind === 'provisional' || kind === 'final') {
@@ -230,7 +234,8 @@
     } else if (kind === 'asking') {
       const chips = !c.amount && c.name ? [100, 200, 500].map((a) => ({ t: '₹' + a, money: true, go: () => submit(String(a)) }))
         : c.amount && !c.type ? [{ t: t('udhaar'), go: () => submit(lang() === 'en' ? 'credit' : 'udhaar') }, { t: t('jama'), go: () => submit(lang() === 'en' ? 'paid' : 'jama') }]
-          : [];
+          : c.amount && c.type ? [{ t: t('yes'), primary: true, go: () => submit(lang() === 'en' ? 'yes' : 'haan') }, { t: t('no'), go: () => submit(lang() === 'en' ? 'no' : 'nahi') }]
+            : [];
       parts = slip({ label: t('notYet', nm), title: c.question, chips });
     } else if (kind === 'remind') {
       const r = c.reminder || {};
@@ -240,7 +245,20 @@
         extra: c.setup && !c.setup.hidden ? c.setup : null,
         chips: [{ t: t('send'), href: r.url || undefined, primary: true }, { t: t('later'), go: () => { card = null; dock(); } }] });
     } else if (kind === 'summary') {
-      parts = slip({ label: t('summary'), title: $('replyText').textContent || '' });
+      const k = c.summary && c.summary.kind;
+      const label = (lang() === 'en'
+        ? { today: "Today's account", yesterday: "Yesterday's account", week: 'This week', month: 'This month', outstanding: 'Total owed', overdue: 'Owing 30+ days' }
+        : { today: 'Aaj ka hisaab', yesterday: 'Kal ka hisaab', week: 'Is hafte', month: 'Is mahine', outstanding: 'Kul baaki', overdue: '30+ din purana' })[k]
+        || (lang() === 'en' ? 'Who owes most' : 'Sabse zyada baaki');
+      const people = (c.summary && c.summary.customers) || [];
+      parts = slip({ label, title: people.length ? '' : (c.question || $('replyText').textContent || '') });
+      for (const p of people) {
+        const r = el('div', 'b-slip-title b-sumrow');
+        r.append(el('span', '', p.name), el('span', 'amt', '₹' + m(p.balance)));
+        parts.push(r);
+      }
+    } else if (kind === 'note') {
+      parts = slip({ label: '', title: c.question || '' });
     } else if (kind === 'error') {
       parts = slip({ label: t('miss'), title: c.question || $('replyText').textContent || '' });
     }

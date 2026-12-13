@@ -430,6 +430,19 @@ function parseTokens(tokens, opts, endsAsQuestion) {
 
   let intent = null;
   let full = false;
+  let owesStatement = false;
+  // "Suraj ko 200 udhaar mila": he got it (credit), not money that came in.
+  const GOT = ['mila', 'mile', 'mili', 'mil', 'मिला', 'मिले', 'मिली', 'मिल'];
+  const onlyGotToThem = (words) => role === 'recipient' &&
+    words.filter((t) => L.matches(L.PAY_STRONG, t)).every((t) => GOT.includes(t));
+  // "सूरज 150 उधार ले चुका है": he has taken it. चुका after ले is "already", not "paid".
+  const tookAlready = tokens.some((t, i) => ['चुका', 'चुकी', 'चुके', 'chuka', 'chuki', 'chuke'].includes(t) && ['ले', 'le'].includes(tokens[i - 1]));
+  // "Suraj owes (me) 200", never "I owe Suraj 200" (the shop owes him).
+  const owesAfterName = () => {
+    const at = tokens.findIndex((t) => t === 'owes' || t === 'owe');
+    return at !== -1 && Boolean(found) && found.end < at &&
+      !tokens.slice(0, at).some((t) => L.matches(L.FIRST_PERSON, t));
+  };
   const sentence = tokens.join(' ');
 
   // Money that is still to come ("has to give", "will pay", "देने हैं") is a
@@ -473,10 +486,17 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     const paidTheRest = has(L.BALANCE) && (has(L.PAID_ALREADY) || gaveAlready) && role !== 'recipient';
     const paidInFull = name && !later && !isQuestion && !has(L.QUESTION) && (settleWord || paidTheRest ||
       (has(L.FULL) && (has(L.PAY_STRONG) || (gaveAlready && role !== 'recipient'))));
+    // "Suraj ka udhaar pay kiya", "सूरज का उधार चुका दिया": his udhaar was
+    // paid off. No amount, so the whole balance; read back before it is written.
+    const PAID_OFF = ['pay', 'paid', 'payment', 'chuka', 'chukaya', 'chukaye', 'chukai', 'chukta', 'jama', 'repaid', 'cleared', 'settled',
+      'bhugtan', 'चुका', 'चुकाया', 'चुकाए', 'चुकाई', 'चुकता', 'जमा', 'भुगतान', 'पेमेंट', 'पेड'];
+    const paidOffCredit = name && !paidInFull && !later && !isQuestion && !has(L.QUESTION) && role !== 'recipient' &&
+      has(L.CREDIT_STRONG) && tokens.some((t) => PAID_OFF.includes(t)) && !has(L.NEGATION);
 
     if (has(L.UNDO)) intent = INTENTS.UNDO;
     else if (has(L.HELP) || HELP_PHRASES.some((p) => sentence.includes(p))) intent = INTENTS.HELP;
     else if (paidInFull) { intent = INTENTS.PAYMENT; full = true; }
+    else if (paidOffCredit) { intent = INTENTS.PAYMENT; full = true; owesStatement = true; }
     else if (has(L.QUESTION) || has(L.BALANCE) || has(L.TOTAL)) {
       // "How much does" with nothing after it is a sentence that was cut
       // short, not a question about everyone: with no name and no word about
@@ -485,13 +505,13 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     }
     // "Ramesh has to pay" with no amount: answer with what he owes.
     else if (later) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
-    else if (has(L.PAY_STRONG)) intent = INTENTS.PAYMENT;
+    else if (has(L.PAY_STRONG) && !onlyGotToThem(tokens)) intent = INTENTS.PAYMENT;
     else if (has(L.CREDIT_STRONG)) intent = INTENTS.CREDIT;
   } else if (later) {
     // A future transfer only looks up the account. An unclear obligation
     // ("I have to give Ramesh 100") still asks who owes whom.
     intent = customerOwes ? INTENTS.CREDIT : timing.future ? INTENTS.BALANCE : null;
-  } else if (hasEntry(L.PAY_STRONG) || cameIn) {
+  } else if ((hasEntry(L.PAY_STRONG) && !onlyGotToThem(entryWords) && !tookAlready) || cameIn) {
     intent = INTENTS.PAYMENT;
   } else if (hasEntry(L.CREDIT_STRONG) || spokenCredit) {
     intent = INTENTS.CREDIT;
@@ -511,8 +531,48 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     else intent = INTENTS.CREDIT;
   } else if (hasEntry(L.CREDIT_WEAK)) {
     intent = INTENTS.CREDIT;
+  } else if (name && !isQuestion && !has(L.QUESTION) && owesAfterName()) {
+    // "Suraj owes 200": English for udhaar. It can also state a balance, so
+    // it is read back ("₹200 credit for Suraj — right?") before it is written.
+    intent = INTENTS.CREDIT;
+    owesStatement = true;
   } else if (hasEntry(L.BALANCE)) {
     intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
+  }
+
+  // The shop itself borrowing or paying out is not a customer entry, and "ko"
+  // with a paid word has no clear direction. These ask "credit or payment?":
+  //   "Maine Suraj se 150 udhaar liya", "I borrowed 150 from Ramesh", "Mujhe Suraj se udhaar mila"
+  //   "I paid Suraj 150", "Suraj ko maine 150 pay kiya", "मैंने सूरज का 150 का उधार चुका दिया"
+  //   "Suraj ko 150 udhaar chuka diya"
+  const SPEAKER_DOES = ['i', 'we', 'maine', 'mene', 'humne', 'hamne', 'मैंने', 'मैने', 'हमने'];
+  const speakerDoes = tokens.some((t) => SPEAKER_DOES.includes(t));
+  const speakerGot = tokens.some((t) => ['mujhe', 'mujhko', 'hume', 'humein', 'hamein', 'मुझे', 'मुझको', 'हमें'].includes(t));
+  // Udhaar *from* someone is the shop borrowing ("Ramesh se 120 udhaar liya / laaye / mila",
+  // "I borrowed 150 from Ramesh"), unless it is coming back ("udhaar wapas mila", "vasool").
+  const BACK = ['wapas', 'vapas', 'वापस', 'vasool', 'wasool', 'वसूल', 'back', 'returned', 'return', 'recovered', 'collected',
+    'chukaya', 'chukaye', 'chuka', 'चुकाया', 'चुकाए', 'चुका', 'jama', 'जमा'];
+  const creditFrom = (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) && role === 'source' &&
+    (has(L.CREDIT_STRONG) || tokens.some((t) => ['borrowed', 'borrow', 'took', 'loan'].includes(t))) &&
+    !tokens.some((t) => BACK.includes(t));
+  const shopPays = intent === INTENTS.PAYMENT && !cameIn && role !== 'source' && (speakerDoes || role === 'recipient');
+  // "मैंने रमेश को 150 पे कर दिए": पे कर दिए to someone is paying them out.
+  const paidOut = intent === INTENTS.CREDIT && role === 'recipient' && !has(L.CREDIT_STRONG) &&
+    tokens.some((t, i) => ['पे', 'pe', 'pay'].includes(t) && ['कर', 'kar', 'किया', 'किए', 'kiya', 'kiye'].includes(tokens[i + 1]));
+  if (creditFrom || shopPays || paidOut) {
+    intent = null;
+    full = false;
+  }
+  // "Suraj ke naam pe 150 ka udhaar hai": describes the book, like "500 baaki hai".
+  const onTheBook = tokens.some((t, i) => ['naam', 'नाम', 'khate', 'खाते', 'account'].includes(t) && ['pe', 'par', 'पे', 'पर'].includes(tokens[i + 1]));
+  if (intent === INTENTS.CREDIT && onTheBook && ['hai', 'है', 'hain', 'हैं'].includes(tokens[tokens.length - 1])) intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
+
+  // "I owe Suraj 200", "note I owe Suraj", "what we owe Suraj": the shop owes him. Never an entry.
+  const owedBySpeaker = tokens.findIndex((t) => t === 'owe' || t === 'owes');
+  if (owedBySpeaker !== -1 && tokens.slice(0, owedBySpeaker).some((t) => L.matches(L.FIRST_PERSON, t)) &&
+    (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT)) {
+    intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
+    full = false;
   }
 
   // A question gets an answer (the balance or the total), never an entry or an undo.
@@ -594,6 +654,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     unknown: found ? found.unknown.filter((t) => !goods || !goods.split(' ').includes(t)) : [],
     conflicts,
     why,
+    ...(owesStatement && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) ? { uncertain: true } : {}),
   };
 }
 

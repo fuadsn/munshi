@@ -15,7 +15,9 @@
     || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const isSafari = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
 
-  const STREAM_DEFAULT = false; // Opt in with ?speech=stream until tested on a real iPhone.
+  // Sarvam (saaras) hears Hindi and Hinglish far better than the browser, and is
+  // told the shop's customer names. `?speech=browser` keeps Chrome's own recogniser.
+  const STREAM_DEFAULT = true;
 
   /**
    * Which ear to use. Chrome and Edge (desktop and Android): the browser's own
@@ -31,8 +33,8 @@
     if (want === 'stream' && stream) return 'stream';
     if (want === 'server' && state.serverSpeech) return 'server';
     if (want === 'browser' && SpeechRecognition) return 'browser';
+    if (STREAM_DEFAULT && state.serverSpeech && stream && navigator.onLine !== false) return 'stream';
     if (SpeechRecognition && !isBrave && !isIOS && !isSafari) return 'browser';
-    if (STREAM_DEFAULT && state.serverSpeech && stream) return 'stream';
     return state.serverSpeech ? 'server' : 'browser';
   }
 
@@ -158,7 +160,7 @@
     const status = state.listening ? t('listening') : state.busy ? t('working') : t('tapToSpeak');
     el.micStatus.textContent = status;
     el.micLabel.textContent = state.listening ? t('tapToStop') : t('tapToSpeak');
-    emit('mic', { listening: state.listening, busy: state.busy });
+    emit('mic', { listening: state.listening, busy: state.busy, ear: state.speech });
   }
 
   function entryRow(entry, showName) {
@@ -472,7 +474,7 @@
       return;
     }
     if (result.action === 'summary') {
-      showCard({ state: 'summary', summary: result.summary });
+      showCard({ state: 'summary', summary: result.summary, question: result.reply });
       return;
     }
     const customer = result.action === 'balance' && state.ledger
@@ -486,6 +488,8 @@
     }
     if (['unknown', 'not_found', 'negated'].includes(result.action)) { showCard({ ...base, state: 'error', question: result.reply }); return; }
     clearCard();
+    // Any other answer (undo, an empty list) still shows its words on the new screen.
+    if (result.reply) emit('card', { state: 'note', question: result.reply });
   }
 
   // ---------- timing: every stage of every spoken sentence ----------
@@ -1014,6 +1018,25 @@
     return rec;
   }
 
+  // Chrome's phrase hints: the shop's customer names and money words, so it
+  // hears "Suraj" and "उधार" rather than "Suraj pulls" and "उदार".
+  let phrasesOff = false;
+  const HINTS = {
+    hi: ['उधार', 'जमा', 'बाकी', 'हिसाब', 'रुपये', 'दिए', 'दे दिए', 'पे किया', 'चुका दिया', 'लिखो', 'याद दिलाओ', 'वापस लो', 'नया खाता',
+      'udhaar', 'jama', 'baaki', 'pay kiya', 'sau', 'hazaar'],
+    en: ['credit', 'paid', 'owes', 'balance', 'rupees', 'remind', 'undo', 'udhaar', 'jama', 'baaki', 'new account'],
+  };
+  function hintPhrases(recognition) {
+    if (phrasesOff || !('phrases' in recognition) || typeof window.SpeechRecognitionPhrase !== 'function') return;
+    try {
+      const names = (state.ledger && state.ledger.customers ? state.ledger.customers : []).map((c) => c.name).filter(Boolean).slice(0, 80);
+      recognition.phrases = [
+        ...names.map((n) => new window.SpeechRecognitionPhrase(n, 5)),
+        ...(HINTS[state.lang] || HINTS.hi).map((w) => new window.SpeechRecognitionPhrase(w, 3)),
+      ];
+    } catch (_) { phrasesOff = true; /* no hints: the recogniser still listens */ }
+  }
+
   function startListening() {
     if (!SpeechRecognition && state.speech !== 'offline' && state.speech !== 'stream') {
       showNotice(t('micUnsupported'));
@@ -1032,6 +1055,7 @@
     recognition.interimResults = true;
     recognition.maxAlternatives = 4;
     recognition.continuous = false;
+    if (state.speech === 'browser') hintPhrases(recognition);
     let heardAnything = false;
     let failed = false;
     const streaming = state.speech === 'stream';
@@ -1062,6 +1086,13 @@
         isFinal ? Array.from(result).slice(1).map((a) => a.transcript.trim()) : []);
     };
     recognition.onerror = (event) => {
+      // This Chrome cannot take phrase hints with its current recogniser: listen again without them.
+      if (event.error === 'phrases-not-supported' && !phrasesOff) {
+        phrasesOff = true;
+        failed = true;
+        setTimeout(() => { if (!state.listening && !state.busy) startListening(); }, 300);
+        return;
+      }
       // The browser has no working speech service here: hand over to the server's.
       if (state.serverSpeech && ['network', 'service-not-allowed', 'language-not-supported'].includes(event.error)) {
         failed = true;
