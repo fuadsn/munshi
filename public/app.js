@@ -312,6 +312,16 @@
 
   const runLocal = (input) => keepHere(engineHere(input, state.store));
 
+  // Another tab of this shop wrote: take its book, so this tab never writes over that entry.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORE_KEY || !e.newValue || state.storage !== 'browser' || !core()) return;
+    try {
+      state.store = JSON.parse(e.newValue);
+      state.ledger = core().handle({ text: '' }, state.store).result.ledger;
+      renderLedger();
+    } catch (_) { /* keep this tab's copy */ }
+  });
+
   function persist() {
     if (state.storage !== 'browser') return;
     // Only a written balance should switch a disk-backed host to this
@@ -485,7 +495,7 @@
     if (customer) { showCard({ ...base, state: 'answer', question: result.reply, name: customer.name, amount: customer.balance, type: null }); return; }
     const p = result.pending;
     if (p) {
-      showCard({ ...base, state: 'asking', question: result.reply, name: p.name || null, amount: p.amount || null, type: ENTRY_TYPES[p.intent] || null });
+      showCard({ ...base, state: 'asking', ask: p.ask, question: result.reply, name: p.name || null, amount: p.amount || null, type: ENTRY_TYPES[p.intent] || null });
       return;
     }
     if (['unknown', 'not_found', 'negated'].includes(result.action)) { showCard({ ...base, state: 'error', question: result.reply }); return; }
@@ -974,7 +984,13 @@
         // Only the browser ear can commit a partial. Vosk supplies the level
         // and confidence check on its final. Until then keep the live card
         // out of the ledger, voice profile, tick and reply, even on timeout.
-        if (path !== 'browser' && !isFinal) {
+        // In Malayalam the last syllable can reverse a payment or make
+        // it a question. Keep interim guesses out of the saved book.
+        if (!isFinal && (path !== 'browser' || state.lang === 'ml' || /[ഀ-ൿ]/.test(words))) {
+          clearTimeout(wait);
+          clearTimeout(stale);
+          text = '';
+          withdraw();
           showPartial(words, parsePartial(words));
           return;
         }
@@ -1102,6 +1118,8 @@
   const HINTS = {
     hi: ['उधार', 'जमा', 'बाकी', 'हिसाब', 'रुपये', 'दिए', 'दे दिए', 'पे किया', 'चुका दिया', 'लिखो', 'याद दिलाओ', 'वापस लो', 'नया खाता',
       'udhaar', 'jama', 'baaki', 'pay kiya', 'sau', 'hazaar'],
+    ml: ['കടം', 'കടം കൊടുത്തു', 'കടം വാങ്ങി', 'പറ്റ്', 'തന്നു', 'അടച്ചു', 'തിരിച്ചു തന്നു', 'വരവ്', 'ബാക്കി',
+      'രൂപ', 'കണക്ക്', 'കുറയ്ക്കൂ', 'മുഴുവൻ തീർത്തു', 'ഓർമ്മിപ്പിക്കൂ', 'തെറ്റ്', 'തന്നില്ല', 'വേണ്ട'],
     en: ['credit', 'paid', 'owes', 'balance', 'rupees', 'remind', 'undo', 'udhaar', 'jama', 'baaki', 'new account'],
   };
   function hintPhrases(recognition) {
@@ -1182,7 +1200,7 @@
         showNotice(t('browserSpeechFailed'));
         return;
       }
-      let key = MIC_ERRORS[event.error];
+      let key = event.error === 'language-not-supported' ? 'micUnsupported' : MIC_ERRORS[event.error];
       if (key === 'micNetwork' && isBrave) key = 'micBrave';
       failed = true;
       if (key === 'micNoSpeech') { silent = true; return; } // asked again aloud when the ear closes
@@ -1193,7 +1211,10 @@
       micOffAt = now(); // before the answer is spoken below, so the reply waits for the mic to let go
       state.listening = false;
       state.recognition = null;
-      if (!sentence.end(failed)) clearCard();
+      if (!sentence.end(failed)) {
+        clearCard();
+        if (state.lang === 'ml' && heardAnything && !failed) showNotice(t('micNoSpeech'));
+      }
       if (streaming) warmStream();
       // The recogniser can stop without a result or an error (silence, a tab
       // switch). Never leave the person looking at a mic that did nothing:
@@ -1627,6 +1648,10 @@
 
   function setLanguage(lang) {
     if (!LANGS.includes(lang)) return;
+    if (lang !== state.lang && cardBox()?.dataset.state !== 'remind') {
+      clearCard();
+      el.exchange.hidden = true;
+    }
     state.lang = lang;
     state.pending = null;
     stopListening();

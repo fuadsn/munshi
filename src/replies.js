@@ -6,7 +6,7 @@
  */
 
 const { nameForReply } = require('./translit');
-const LANGS = ['hi', 'en'];
+const LANGS = ['hi', 'en', 'ml'];
 
 // Plain digits with no thousands separator: a speech voice reads "1200"
 // correctly but can stumble on "1,200". The ledger on screen formats its own.
@@ -16,6 +16,11 @@ function money(amount) {
 
 function balanceLine(lang, name, balance) {
   const b = money(Math.abs(balance));
+  if (lang === 'ml') {
+    if (balance > 0) return `ഇനി ${b} രൂപ ബാക്കി.`;
+    if (balance < 0) return `${b} രൂപ അഡ്വാൻസുണ്ട്.`;
+    return 'ബാക്കിയില്ല.';
+  }
   if (lang === 'en') {
     if (balance > 0) return `${name} now owes ${b} rupees.`;
     if (balance < 0) return `${name} has ${b} rupees in advance.`;
@@ -27,11 +32,13 @@ function balanceLine(lang, name, balance) {
 }
 
 const entryLabel = {
+  ml: { credit: 'കടം', payment: 'വരവ്', opening: 'പഴയ ബാക്കി' },
   hi: { credit: 'उधार', payment: 'जमा', opening: 'पुराना बकाया' },
   en: { credit: 'credit', payment: 'payment', opening: 'Old balance' },
 };
 
 const PERIOD_NAMES = {
+  ml: { today: 'ഇന്ന്', yesterday: 'ഇന്നലെ', week: 'ഈ ആഴ്ച', month: 'ഈ മാസം' },
   hi: { today: 'आज', yesterday: 'कल', week: 'इस हफ्ते', month: 'इस महीने' },
   en: { today: 'Today', yesterday: 'Yesterday', week: 'This week', month: 'This month' },
 };
@@ -42,6 +49,16 @@ function summaryReply(lang, report, spoken = false) {
   const en = lang === 'en';
   const amount = spoken ? money : n => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
   const { kind, count, customers } = report;
+  if (lang === 'ml') {
+    const sum = n => amount(n) + (spoken ? ' രൂപ' : '');
+    if (kind === 'outstanding') return `${count} പേരിൽ നിന്ന് മൊത്തം ${sum(report.total)} കിട്ടാനുണ്ട്.`;
+    if (customers) {
+      if (!customers.length) return kind === 'overdue' ? 'പഴയ ബാക്കിയില്ല.' : 'ആർക്കും ബാക്കിയില്ല.';
+      return customers.map(({ name, balance }) =>
+        `${nameForReply(name, lang)}, ${sum(balance)} ${kind === 'allPaid' ? 'വരവ്' : 'ബാക്കി'}.`).join(' ');
+    }
+    return `${PERIOD_NAMES.ml[kind]} ${sum(report.credit)} കടം, ${sum(report.payment)} വരവ്. ${count} എൻട്രി.`;
+  }
   if (kind === 'outstanding') {
     const total = amount(report.total);
     if (en) return `${count} ${count === 1 ? 'customer owes' : 'customers owe'} ${total}${spoken ? ' rupees' : ''}.`;
@@ -65,6 +82,60 @@ function summaryReply(lang, report, spoken = false) {
 }
 
 const TEMPLATES = {
+  ml: {
+    opening: ({ name, amount, balance, isNew }) =>
+      `${isNew ? 'പുതിയ അക്കൗണ്ട് തുറന്നു. ' : ''}${name}, പഴയ ബാക്കി ${money(amount)} രൂപ ചേർത്തു. ${balanceLine('ml', name, balance)}`,
+    confirmOpening: ({ name, amount, newAccount }) =>
+      `${name}, പഴയ ബാക്കി ${money(amount)} രൂപ. ${newAccount ? 'പുതിയ അക്കൗണ്ട് തുറക്കട്ടേ' : 'കണക്കിൽ ചേർക്കട്ടേ'}? അതെ അല്ലെങ്കിൽ വേണ്ട എന്ന് പറയൂ.`,
+    summary: (data) => summaryReply('ml', data),
+    incompleteLedger: () => 'ചില എൻട്രികൾ വായിക്കാനായില്ല. കണക്ക് പൂർണമല്ല.',
+    credit: ({ name, amount, balance, isNew }) =>
+      `${isNew ? 'പുതിയ അക്കൗണ്ട് തുറന്നു. ' : ''}${name}, ${money(amount)} രൂപ കടം എഴുതി. ${balanceLine('ml', name, balance)}`,
+    payment: ({ name, amount, balance }) =>
+      `${name} ${money(amount)} രൂപ തന്നു. ${balanceLine('ml', name, balance)}`,
+    paidSoFar: ({ name, paid, balance }) =>
+      `${name} ഇതുവരെ ${money(paid)} രൂപ തന്നു. ${balanceLine('ml', name, balance)}`,
+    tookSoFar: ({ name, credit, balance }) =>
+      `${name} ആകെ ${money(credit)} രൂപ കടം വാങ്ങി. ${balanceLine('ml', name, balance)}`,
+    balance: ({ name, balance }) => `${name}, ${balanceLine('ml', name, balance)}`,
+    total: ({ total, count, top }) => count === 0 ? 'ആർക്കും ബാക്കിയില്ല.'
+      : `${count} പേരിൽ നിന്ന് മൊത്തം ${money(total)} രൂപ കിട്ടാനുണ്ട്.${top && count > 1 ? ` ഏറ്റവും കൂടുതൽ ${top.name}, ${money(top.balance)} രൂപ.` : ''}`,
+    undone: ({ name, amount, type }) => `അവസാന എൻട്രി മായ്ച്ചു. ${name}, ${money(amount)} രൂപ ${entryLabel.ml[type]}.`,
+    nothingToUndo: () => 'മായ്ക്കാൻ എൻട്രിയില്ല.',
+    notFoundAsk: ({ name }) => `${name} എന്ന പേരിൽ അക്കൗണ്ട് കണ്ടില്ല. പേര് ഒന്നുകൂടി പറയാമോ?`,
+    notFound: ({ name, suggestion }) => `${name} എന്ന പേരിൽ അക്കൗണ്ട് കണ്ടില്ല.${suggestion ? ` ${suggestion} എന്നാണോ ഉദ്ദേശിച്ചത്?` : ''}`,
+    confirmName: ({ name, spoken }) => `${spoken} എന്ന പേരിൽ അക്കൗണ്ടില്ല. ${name} എന്നാണോ ഉദ്ദേശിച്ചത്?`,
+    askAmount: ({ name }) => `${name ? name + ', ' : ''}എത്ര രൂപ?`,
+    askName: () => 'ആരുടെ കണക്കിലാണ്?',
+    again: ({ q }) => q ? `ഒന്നുകൂടി പറയൂ. ${q}` : 'മനസ്സിലായില്ല. ഒന്നുകൂടി പറയാമോ?',
+    askWhose: () => 'ആരുടെ കണക്കാണ് നോക്കേണ്ടത്?',
+    confirmNew: ({ name, amount }) => `${name}, ${amount ? `${money(amount)} രൂപ കടം. ` : ''}പുതിയ അക്കൗണ്ട് തുറക്കട്ടേ?`,
+    cancelled: () => 'ശരി, വിട്ടു. ഒന്നും എഴുതിയില്ല.',
+    corrected: ({ name, amount, type, balance }) =>
+      `തിരുത്തി. ${name}, ${money(amount)} രൂപ ${entryLabel.ml[type]}. ${balanceLine('ml', name, balance)}`,
+    twoAmounts: ({ name }) => `${name ? name + ', ' : ''}രണ്ട് തുക കേട്ടു. എത്ര രൂപ എഴുതണം?`,
+    confirmRepeat: ({ name, amount, intent }) =>
+      `${name}, ${money(amount)} രൂപ ${entryLabel.ml[intent.toLowerCase()]} ഇപ്പോൾ എഴുതിയതാ. വീണ്ടും എഴുതണോ?`,
+    whichOne: ({ name, options }) => `ഏത് ${name}? ${options.join(' അതോ ')}?`,
+    confirmEntry: ({ name, amount, intent }) =>
+      `${name}, ${money(amount)} രൂപ ${entryLabel.ml[intent.toLowerCase()]}. ശരിയാണോ?`,
+    confirmSet: ({ name, from, to, amount, intent }) =>
+      `${name}, ബാക്കി ${money(from)} രൂപയിൽ നിന്ന് ${money(to)} രൂപ ആക്കട്ടേ? ${money(amount)} രൂപ ${entryLabel.ml[intent.toLowerCase()]} എഴുതും.`,
+    setSame: ({ name, balance }) => `${name}, ഇപ്പോൾ തന്നെ ${money(balance)} രൂപയാണ് ബാക്കി.`,
+    confirmHearing: ({ name, amount, intent, newAccount, amendId }) => {
+      const entry = `${name}, ${money(amount)} രൂപ ${entryLabel.ml[intent.toLowerCase()]}`;
+      if (amendId) return `${entry}. അവസാന എൻട്രി ഇങ്ങനെ തിരുത്തട്ടേ?`;
+      return `${entry}. ${newAccount ? 'പുതിയ അക്കൗണ്ട് തുറന്ന് എഴുതട്ടേ' : 'എഴുതട്ടേ'}?`;
+    },
+    askType: ({ name, amount }) => `${name}, ${money(amount)} രൂപ. കടമാണോ വരവാണോ?`,
+    badAmount: () => 'തുക ശരിയാണെന്ന് തോന്നുന്നില്ല. ഒന്നുകൂടി പറയൂ.',
+    negated: () => 'ഒന്നും എഴുതിയില്ല.',
+    unknown: () => 'മനസ്സിലായില്ല. ഇങ്ങനെ പറയൂ. രമേശിന് 200 രൂപ കടം.',
+    remind: ({ name, balance }) => `${name}, ${money(balance)} രൂപ ബാക്കി. ഓർമ്മിപ്പിക്കാൻ WhatsApp ബട്ടൺ അമർത്തൂ.`,
+    remindShort: ({ name, balance }) => `${name}, ${money(balance)} രൂപ ബാക്കി. WhatsApp വഴി അയയ്ക്കൂ.`,
+    remindNothing: ({ name, balance }) => `${name}, ${balanceLine('ml', name, balance)} ഓർമ്മിപ്പിക്കേണ്ടതില്ല.`,
+    help: () => 'ഇങ്ങനെ പറയാം. രമേശിന് 200 രൂപ കടം. രമേശ് 100 രൂപ തന്നു. രമേശ് മുഴുവൻ തീർത്തു. രമേശിന്റെ ബാക്കി എത്ര? അവസാന എൻട്രി മായ്ക്കൂ.',
+  },
   hi: {
     opening: ({ name, amount, balance, isNew }) =>
       `${isNew ? `${name} का नया खाता खोला। ` : ''}${name} का ${money(amount)} रुपये पुराना बकाया जोड़ दिया। ${balanceLine('hi', name, balance)}`,
@@ -195,12 +266,21 @@ const TEMPLATES = {
 
 function reply(lang, key, data = {}) {
   const table = TEMPLATES[LANGS.includes(lang) ? lang : 'hi'];
-  return table[key](data);
+  // Server undo and the conversation loop both render names here.
+  const out = { ...data };
+  for (const field of ['name', 'suggestion', 'spoken']) {
+    if (out[field]) out[field] = nameForReply(out[field], lang);
+  }
+  if (out.top) out.top = { ...out.top, name: nameForReply(out.top.name, lang) };
+  if (out.options) out.options = out.options.map(name => nameForReply(name, lang));
+  return table[key](out);
 }
 
 /** A few words for a routine entry: "Ramesh, 200 उधार। कुल 650।" */
 function shortReply(lang, { name, amount, type, balance }) {
   const en = lang === 'en';
+  name = nameForReply(name, lang);
+  if (lang === 'ml') return `${name}, ${money(amount)} രൂപ ${entryLabel.ml[type]}. ${balanceLine(lang, name, balance)}`;
   // Say which way the money went, or the reply sounds cut off: "Suraj, 200 credit. Total 700."
   const paid = type === 'payment' ? (en ? ' paid' : ' जमा') : (en ? ' credit' : ' उधार');
   const left = balance < 0
@@ -216,18 +296,20 @@ function reminderText(lang, { name, balance, shop, payUrl, entries = [] }) {
   const rupees = amount => `₹${Number(amount).toLocaleString('en-IN', {
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2,
   })}`;
+  const ml = lang === 'ml';
+  const labels = entryLabel[LANGS.includes(lang) ? lang : 'hi'];
   const lines = [];
-  if (name) lines.push(en ? `Hello ${name},` : `नमस्ते ${name} जी,`);
+  if (name) lines.push(ml ? `നമസ്കാരം ${nameForReply(name, lang)},` : en ? `Hello ${name},` : `नमस्ते ${name} जी,`);
   for (const entry of entries.slice(-3)) {
     const at = Date.parse(entry.at);
     const date = Number.isFinite(at) ? statementDate.format(at) : '—';
-    lines.push(`${date} ${rupees(entry.amount)} ${entryLabel[en ? 'en' : 'hi'][entry.type]}`);
+    lines.push(`${date} ${rupees(entry.amount)} ${labels[entry.type]}`);
   }
   const sign = shop ? ` — ${shop}` : '';
-  lines.push(`${en ? 'Total due' : 'कुल बकाया'} ${rupees(balance)}${sign}`);
+  lines.push(`${ml ? 'മൊത്തം ബാക്കി' : en ? 'Total due' : 'कुल बकाया'} ${rupees(balance)}${sign}`);
   // The link goes last: anything after it on the line would become part of it.
-  if (payUrl) lines.push(`${en ? 'Pay by UPI' : 'UPI से भेजें'}: ${payUrl}`);
+  if (payUrl) lines.push(`${ml ? 'UPI വഴി അയയ്ക്കാം' : en ? 'Pay by UPI' : 'UPI से भेजें'}: ${payUrl}`);
   return lines.join('\n');
 }
 
-module.exports = { reply, shortReply, summaryReply, reminderText, money, LANGS };
+module.exports = { REPLY_KEYS: Object.keys(TEMPLATES.hi), reply, shortReply, summaryReply, reminderText, money, LANGS };

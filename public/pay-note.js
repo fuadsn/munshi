@@ -35,6 +35,10 @@ function normalizeText(input) {
   if (typeof input !== 'string') return '';
   let s = input.normalize('NFC').toLowerCase();
 
+  // Older Malayalam keyboards encode a chillu as consonant + virama + ZWJ.
+  const chillu = { ന: 'ൻ', ണ: 'ൺ', ര: 'ർ', ല: 'ൽ', ള: 'ൾ', ക: 'ൿ' };
+  s = s.replace(/([നണരലളക])്\u200d/g, (_, letter) => chillu[letter]);
+
   // Zero-width joiners / non-joiners and BOM.
   s = s.replace(/[​-‍﻿]/g, '');
   // Devanagari nukta: "हज़ार" and "हजार" should be the same word.
@@ -266,11 +270,11 @@ function latinName(name) {
 }
 
 /**
- * How a name is written inside a reply. An English voice cannot read
- * Devanagari, so in English replies "रमेश" becomes "Ramesh".
+ * How a name is written inside a reply. English and Malayalam voices cannot read
+ * Devanagari, so in these replies "रमेश" becomes "Ramesh".
  */
 function nameForReply(name, lang) {
-  if (lang !== 'en' || !/[\u0900-\u097f]/.test(name)) return name;
+  if ((lang !== 'en' && lang !== 'ml') || !/[\u0900-\u097f]/.test(name)) return name;
   return latinName(name).split(' ').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 

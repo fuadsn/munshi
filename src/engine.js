@@ -87,6 +87,7 @@ function cleanPending(pending) {
   if (text(pending.spoken)) out.spoken = text(pending.spoken);
   if (Ledger.validAmount(pending.amount)) out.amount = pending.amount;
   if (pending.full === true) out.full = true;
+  if (out.ask === 'entry' && Number.isFinite(pending.fromBalance)) out.fromBalance = pending.fromBalance;
   if (pending.newAccount === true) out.newAccount = true;
   if (pending.uncertain === true) out.uncertain = true;
   if (out.uncertain && ['entry', 'amount'].includes(out.ask) && Number.isSafeInteger(pending.amendId) && pending.amendId > 0) {
@@ -104,6 +105,7 @@ function cleanPending(pending) {
 
 /** Fill the gaps of a new frame from the question we asked a moment ago. */
 function mergeWithPending(frame, pending) {
+  if (frame.unclear || frame.isQuestion || frame.setTo || frame.negated) return frame;
   if (!pending || pending.ask === 'confirm' || pending.ask === 'entry') return frame;
   const isFreshCommand = frame.intent && !ENTRY_INTENTS.has(frame.intent);
   if (isFreshCommand) return frame;
@@ -123,7 +125,8 @@ function mergeWithPending(frame, pending) {
     intent: frame.intent || pending.intent || null,
     name: frame.name || pending.name || null,
     amount: frame.amount || pending.amount || null,
-    uncertain: pending.uncertain,
+    uncertain: frame.uncertain || pending.uncertain,
+    full: frame.full || pending.full,
     amendId: pending.amendId,
   };
 }
@@ -136,13 +139,19 @@ function completeness(frame) {
   return frame.name || frame.amount ? 1 : 0;
 }
 
-function understand(candidates, pending) {
+function understand(candidates, pending, malayalam) {
   let best = null;
   const complete = [];
   let allAffirmed = true;
   for (const text of candidates) {
     const parsed = parseUtterance(text, { expectAmount: Boolean(pending && pending.ask === 'amount') });
     allAffirmed &&= parsed.affirmed;
+    // Never upgrade a Malayalam denial, question or uncertain fragment
+    // to a write by choosing a more complete speech alternative.
+    if (malayalam) {
+      if (parsed.unclear || parsed.negated || parsed.no || parsed.isQuestion) return { frame: parsed, text };
+      if (/[?？]/.test(text)) return { frame: { ...parsed, unclear: true }, text };
+    }
     // Resolve debts as lookups before filling slots, confirming names or
     // amending an entry. No later answer can turn the promise into a write.
     if (parsed.promise && parsed.intent) {
@@ -154,6 +163,12 @@ function understand(candidates, pending) {
     if (!best && parsed.conflicts.includes('ambiguous_amount')) return { frame: parsed, text };
     const frame = parsed.promise ? parsed : mergeWithPending(parsed, pending);
     const score = completeness(frame);
+    // A less complete hypothesis might be the one with a missing amount
+    // or a different command. Ask for the whole sentence again.
+    if (malayalam && best && (score !== best.score || frame.intent !== best.frame.intent ||
+        frame.setTo !== best.frame.setTo || frame.affirmed !== best.frame.affirmed)) {
+      return { frame: { ...best.frame, unclear: true }, text: best.text };
+    }
     if (!best || score > best.score) best = { frame, score, text };
     if (score === 3 && ENTRY_INTENTS.has(frame.intent)) complete.push(frame);
   }
@@ -219,20 +234,10 @@ function handleUtterance(input, ledger) {
   const lang = LANGS.includes(input && input.lang) ? input.lang : 'hi';
   let uncertain = input?.uncertain === true;
   const pending = cleanPending(input && input.pending);
-  const candidates = [input && input.text, ...((input && Array.isArray(input.alternatives)) ? input.alternatives : [])]
+  const transcripts = [input && input.text, ...((input && Array.isArray(input.alternatives)) ? input.alternatives : [])]
     .filter((s) => typeof s === 'string' && s.trim())
-    .map((s) => s.trim().slice(0, MAX_TEXT_LENGTH))
-    .slice(0, MAX_ALTERNATIVES);
-
-  // Names are written the way the reply's voice can read them.
-  const spoken = (data) => {
-    const out = { ...data };
-    for (const field of ['name', 'suggestion', 'spoken']) {
-      if (out[field]) out[field] = nameForReply(out[field], lang);
-    }
-    if (out.top) out.top = { ...out.top, name: nameForReply(out.top.name, lang) };
-    return out;
-  };
+    .map(s => s.trim()).slice(0, MAX_ALTERNATIVES);
+  const candidates = transcripts.map(s => s.slice(0, MAX_TEXT_LENGTH));
 
   // `why`: short notes on which words decided the result, for the screen.
   let why = [];
@@ -248,7 +253,7 @@ function handleUtterance(input, ledger) {
       const asked = pending && askAgain(pending);
       action = 'ask';
       key = 'again';
-      data = { q: asked ? reply(lang, asked[0], spoken(asked[1])) : '' };
+      data = { q: asked ? reply(lang, asked[0], asked[1]) : '' };
       extra = { heard: extra.heard, pending: { ...(pending || { ask: 'again' }), tries: tries + 1 } };
     }
     if (uncertain && extra.pending) extra.pending = { ...extra.pending, uncertain: true };
@@ -259,14 +264,14 @@ function handleUtterance(input, ledger) {
     lang,
     heard: extra.heard || candidates[0] || '',
     action,
-    reply: reply(lang, key, spoken(data)),
+    reply: reply(lang, key, data),
     pending: extra.pending ? cleanPending(extra.pending) : null,
     entry: extra.entry || null,
     focus: extra.focus || null,
     // Routine entry to a known account: "Ramesh, 200. Kul 650." (`reply` keeps the full read-back.)
     short: ['credit', 'payment', 'corrected'].includes(action) && !data.isNew && data.type !== 'opening'
-      ? shortReply(lang, spoken({ ...data, type: data.type || action }))
-      : action === 'remind' ? reply(lang, 'remindShort', spoken(data)) : null,
+      ? shortReply(lang, { ...data, type: data.type || action })
+      : action === 'remind' ? reply(lang, 'remindShort', data) : null,
     // { name, balance, text, url }: a WhatsApp message for the shopkeeper to send.
     reminder: extra.reminder || null,
     why,
@@ -283,11 +288,27 @@ function handleUtterance(input, ledger) {
 
   if (!candidates.length) return done('unknown', 'unknown');
 
-  const understood = understand(candidates, pending);
+  const malayalam = lang === 'ml' || transcripts.some(text => /[ഀ-ൿ]/.test(text));
+  if (malayalam && transcripts.some(t => t.length > MAX_TEXT_LENGTH)) return done('ask', 'again');
+  const understood = understand(candidates, pending, malayalam);
   const heard = understood.text;
   let frame = understood.frame;
   uncertain ||= frame.uncertain === true;
   why = [...(frame.why || [])];
+
+  if (malayalam) {
+    if (frame.no && pending && frame.tokens.length === 1) return done('cancelled', 'cancelled', {}, { heard });
+    if (frame.unclear || (frame.isQuestion && ![INTENTS.BALANCE, INTENTS.TOTAL, INTENTS.REMIND].includes(frame.intent))) {
+      return done('ask', 'again', {}, { heard });
+    }
+    if (frame.negated || frame.no) {
+      return done('negated', 'negated', {}, { heard });
+    }
+    // A stray figure, question or extra words cannot approve a read-back.
+    if (pending?.ask === 'entry' && !frame.intent && !frame.setTo && !frame.affirmed) {
+      return done('ask', 'again', {}, { heard });
+    }
+  }
 
   // A shop question supersedes even a pending confirmation or correction.
   if (frame.summary) {
@@ -321,7 +342,7 @@ function handleUtterance(input, ledger) {
     const account = ledger.resolve(pending.name);
     const from = account ? ledger.balanceOf(account.name) : 0;
     if (frame.amount != null && !frame.name) return askSet(pending.name, from, frame.amount);
-    if (frame.no) return done('cancelled', 'cancelled', {}, { heard });
+    if (frame.no || frame.negated) return done('cancelled', 'cancelled', {}, { heard }); // "nahi", "mat karo", "na karna"
     if (frame.yes && frame.affirmed && account) {
       if (from !== pending.from) return askSet(account.name, from, pending.setTo); // the book changed meanwhile
       frame = { intent: pending.intent, name: account.name, amount: pending.amount, checked: true, tokens: [], conflicts: [] };
@@ -373,7 +394,7 @@ function handleUtterance(input, ledger) {
     }
     // "No, it is not Ramesh": a new account is opened only after one more yes.
     if (answer.declined && answer.intent === INTENTS.CREDIT && !uncertain) {
-      return done('ask', 'confirmNew', { name: answer.name }, {
+      return done('ask', 'confirmNew', { name: answer.name, amount: answer.amount }, {
         heard, pending: { ask: 'entry', intent: answer.intent, name: answer.name, amount: answer.amount, newAccount: true },
       });
     }
@@ -414,7 +435,11 @@ function handleUtterance(input, ledger) {
         pending.uncertain ? 'confirmHearing' : pending.newAccount ? 'confirmNew' : 'confirmEntry';
       return done('ask', key, pending, { heard, pending: { ...pending, tries: (pending.tries || 0) + 1 } });
     }
-    if (answer.cancelled) return done('cancelled', 'cancelled', {}, { heard });
+    // Another turn may have changed the balance used to calculate a
+    // settlement or adjustment. A yes only approves that original figure.
+    const stale = answer.checked && pending.fromBalance !== undefined &&
+      ledger.balanceOf(pending.name) !== pending.fromBalance;
+    if (stale || answer.cancelled) return done('cancelled', 'cancelled', {}, { heard });
     uncertain ||= answer.uncertain === true;
     if (answer.checked && !uncertain) why.push(`confirmed: ${answer.name}, ${answer.amount}`);
     frame = answer;
@@ -428,6 +453,8 @@ function handleUtterance(input, ledger) {
   if (intent === INTENTS.UNDO) {
     // A distant or misheard "galat" must not silently delete real money.
     if (uncertain) return done('unknown', 'unknown', {}, { heard });
+    // "undo mat karo", "galat nahi hai", "don't undo": told not to.
+    if (frame.negated) return done('negated', 'negated', {}, { heard });
     // "Ramesh wala galat": only if the last entry is Ramesh's. Never someone else's.
     const last = ledger.entries[ledger.entries.length - 1];
     if (name && last) {
@@ -491,7 +518,7 @@ function handleUtterance(input, ledger) {
   const several = name && !account && !frame.newAccount ? ledger.sharing(name) : [];
   if (several.length > 1) {
     why.push(`'${name}' matches ${several.map((c) => c.name).join(', ')}`);
-    return done('ask', 'whichOne', { name, options: several.map((c) => nameForReply(c.name, lang)) }, {
+    return done('ask', 'whichOne', { name, options: several.map((c) => c.name) }, {
       heard, pending: { intent, amount, ask: 'name' },
     });
   }
@@ -548,16 +575,16 @@ function handleUtterance(input, ledger) {
       const balance = ledger.balanceOf(account.name);
       // "Imran ne kitna diya", "how much has Imran paid": what came in, then what is left.
       const words = frame.tokens || [];
-      const asked = words.some((t) => ['kitna', 'kitne', 'kitni', 'कितना', 'कितने', 'कितनी', 'much'].includes(t));
-      const owed = words.some((t) => ['owe', 'owes', 'baaki', 'baki', 'बाकी', 'bakaya', 'बकाया', 'due', 'left', 'dena', 'dene', 'देना', 'देने'].includes(t)) ||
+      const asked = words.some((t) => t.startsWith('എത്ര') || ['kitna', 'kitne', 'kitni', 'कितना', 'कितने', 'कितनी', 'much'].includes(t));
+      const owed = words.some((t) => /^(ബാക്കി|തരാന|കിട്ടാന)/.test(t) || ['owe', 'owes', 'baaki', 'baki', 'बाकी', 'bakaya', 'बकाया', 'due', 'left', 'dena', 'dene', 'देना', 'देने'].includes(t)) ||
         words.some((t, i) => t === 'to' && ['pay', 'give'].includes(words[i + 1])); // "has to pay" is what is due
       if (asked && !owed) {
         const key = (ledger.findCustomer(account.name) || {}).key;
         const sum = (types) => ledger.entries.filter((e) => e.key === key && types.includes(e.type)).reduce((n, e) => n + e.paise, 0) / 100;
-        if (words.some((t) => ['paid', 'pay', 'diya', 'diye', 'di', 'jama', 'chukaya', 'chukaye', 'दिया', 'दिए', 'दी', 'जमा', 'चुकाया', 'चुकाए', 'gave', 'given', 'returned', 'repaid', 'kam', 'कम', 'cut', 'kata', 'kate', 'कटा', 'कटे', 'katauti', 'कटौती'].includes(t))) {
+        if (words.some((t) => /^(തന്ന|അടച്ച|കൊടുത്ത|തിരിച്ചടച്ച|തിരിച്ചുതന്ന|വരവ്)/.test(t) || ['paid', 'pay', 'diya', 'diye', 'di', 'jama', 'chukaya', 'chukaye', 'दिया', 'दिए', 'दी', 'जमा', 'चुकाया', 'चुकाए', 'gave', 'given', 'returned', 'repaid', 'kam', 'कम', 'cut', 'kata', 'kate', 'कटा', 'कटे', 'katauti', 'कटौती'].includes(t))) {
           return done('balance', 'paidSoFar', { name: account.name, paid: sum(['payment']), balance }, { heard, focus: account.name });
         }
-        if (words.some((t) => ['took', 'taken', 'take', 'liya', 'liye', 'li', 'लिया', 'लिए', 'ली'].includes(t))) {
+        if (words.some((t) => /^(വാങ്ങി|എടുത്ത)/.test(t) || ['took', 'taken', 'take', 'liya', 'liye', 'li', 'लिया', 'लिए', 'ली'].includes(t))) {
           return done('balance', 'tookSoFar', { name: account.name, credit: sum(['credit', 'opening']), balance }, { heard, focus: account.name });
         }
       }
@@ -576,7 +603,7 @@ function handleUtterance(input, ledger) {
     // "Ramesh ne paise nahi diye": nothing happened, so nothing is written.
     if (frame.negated) return done('negated', 'negated', {}, { heard });
 
-    if (!name) return done('ask', 'askName', {}, { heard, pending: { intent, amount, ask: 'name' } });
+    if (!name) return done('ask', 'askName', {}, { heard, pending: { intent, amount, full: frame.full, ask: 'name' } });
 
     // A payment from someone who is not in the book is far more likely a
     // misheard name than a real advance, so no account is opened for it.
@@ -604,7 +631,11 @@ function handleUtterance(input, ledger) {
       why.push('old balance → confirm before adding to the account');
       return done('ask', 'confirmOpening', entry, { heard, pending: { ask: 'entry', ...entry } });
     }
-    if (uncertain) return readBack({ name: who, amount, intent, newAccount: !account });
+    if (uncertain) {
+      const entry = { name: who, amount, intent, newAccount: !account };
+      if (malayalam && frame.full) entry.fromBalance = amount;
+      return readBack(entry);
+    }
 
     // A name that is not in the book never opens an account on its own
     // ("sarson ka tel", "cash drawer" are not customers): ask first, and a yes

@@ -131,11 +131,11 @@ function latinName(name) {
 }
 
 /**
- * How a name is written inside a reply. An English voice cannot read
- * Devanagari, so in English replies "रमेश" becomes "Ramesh".
+ * How a name is written inside a reply. English and Malayalam voices cannot read
+ * Devanagari, so in these replies "रमेश" becomes "Ramesh".
  */
 function nameForReply(name, lang) {
-  if (lang !== 'en' || !/[\u0900-\u097f]/.test(name)) return name;
+  if ((lang !== 'en' && lang !== 'ml') || !/[\u0900-\u097f]/.test(name)) return name;
   return latinName(name).split(' ').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 

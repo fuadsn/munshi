@@ -81,6 +81,7 @@ const out = registry(modules, `Munshi Core ${version}`) + `
   (typeof window !== 'undefined' ? window : globalThis).MunshiCore = {
     version: ${JSON.stringify(version)},
     buildReminder: engine.buildReminder,
+    nameForReply: req('translit').nameForReply,
     backup: req('backup'),
     parse: function (text, opts) { return parser.parseUtterance(text, opts); },
     // The word lists, so the app can tell when a sentence has closed ("udhaar", "jama").

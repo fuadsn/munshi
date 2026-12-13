@@ -80,7 +80,7 @@ test('oldest first by last payment or first credit, including exactly 30 days', 
     { name: 'Sunita', balance: 150 }, { name: 'Imran', balance: 88 }, { name: 'Ramesh', balance: 490 },
   ]);
   ledger.addEntry({ name: 'Anil', type: 'credit', amount: 5, at: daysAgo(65) });
-  assert.deepEqual(oldest().map(c => c.name), ['Anil', 'Sunita', 'Imran']);
+  assert.deepEqual(oldest().map(c => c.name), ['Anil', 'Sunita', 'Imran', 'Ramesh']); // the whole list, not a top three
 });
 
 const questions = {

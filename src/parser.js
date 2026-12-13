@@ -69,11 +69,14 @@ const MAX_NAME_WORDS = 3;
 // [suffix, replacement, role, needsVowelBefore]
 const ML_CASE_SUFFIXES = [
   ['വിന്റെ', '', 'possessive', true],
+  ['വിനെ', '', 'recipient', true],
   ['വിന്', '', 'recipient', true],
   ['വിനു', '', 'recipient', true],
   ['യുടെ', '', 'possessive', false],
+  ['യെ', '', 'recipient', false],
   ['യ്ക്ക്', '', 'recipient', false],
   ['ിന്റെ', '്', 'possessive', false],
+  ['ിനെ', '്', 'recipient', false],
   ['ിന്', '്', 'recipient', false],
   ['ിനു', '്', 'recipient', false],
   ['ക്ക്', '', 'recipient', false],
@@ -348,6 +351,8 @@ function summaryKind(tokens) {
   // normalizeText has already folded apostrophes, nukta and native digits.
   const s = tokens.join(' ').replace(/^please /, '').replace(/^(?:show me|tell me) /, '')
     .replace(/(?: (?:please|batao|dikhao|बताओ|दिखाओ))+$/, '');
+  if (/^എല്ലാവരുടെയും ബാക്കി(?: എത്രയാണ്| എത്ര| പറയൂ| കാണിക്കൂ)?$/.test(s)) return 'all';
+  if (/^(?:ഇന്നത്തെ|ഇന്ന്) കണക്ക്(?: പറയൂ| കാണിക്കൂ)?$/.test(s)) return 'today';
   const ranking = s.match(/^(?:the )?(?:top|टॉप) (?:3|three|teen|तीन|थ्री)(?: (.+))?$/);
   if (ranking && (!ranking[1] || /^(?:balances|customers|outstanding(?: balances| customers)?)$/.test(ranking[1]) ||
       /^(?:baa?ki|बाकी|udhaa?r|उधार)(?: (?:hai|hain|है|हैं|wale|वाले|customers))?$/.test(ranking[1]))) return 'top';
@@ -396,12 +401,99 @@ function parseSummary(tokens) {
   };
 }
 
+// A Malayalam verb ending can turn a payment into a question, denial or
+// promise. Match the whole remaining phrase after extracting the name and
+// amount. Never let an unrecognised ending fall through to a credit keyword.
+function parseMalayalam(tokens, text, opts) {
+  const has = cls => tokens.some(t => L.matches(cls, t));
+  const questionWord = t => L.matches(L.QUESTION, t) || /(?:ോ|ല്ലേ)$/.test(t);
+  const isQuestion = /[?？]/.test(text) || tokens.some(questionWord) || has(L.QUESTION_START);
+  const denied = has(L.NEGATION) || tokens.some(t => /(?:ില്ല|യില്ല|രുത്|േണ്ട|ണ്ടല്ല)$/.test(t));
+  const amount = amountIn(tokens, opts);
+  const found = findName(tokens, amount);
+  const name = found?.name || null;
+  const frame = {
+    tokens, name, amount: amount?.value ?? null, intent: null, full: false, isQuestion,
+    asksTotal: has(L.TOTAL), negated: denied, unknown: [], conflicts: [], why: [],
+    yes: has(L.YES), no: has(L.NO), affirmed: !isQuestion && tokens.every(t => L.matches(L.YES, t)),
+  };
+  const result = (intent, extra) => ({ ...frame, intent, ...extra });
+  const ask = () => result(null, { unclear: true });
+  const sentence = tokens.join(' ');
+  if (tokens.every(t => L.matches(L.YES, t) || L.matches(L.NO, t))) {
+    return isQuestion || (frame.yes && frame.no) ? ask() : frame;
+  }
+  if (denied || frame.no) return result(null, { negated: true });
+  if (has(L.REMIND)) return result(INTENTS.REMIND);
+  if (has(L.HELP)) return result(INTENTS.HELP);
+  if (tokens.some(t => ['കിലോ', 'ലിറ്റർ', 'ഗ്രാം', 'പൈസ'].includes(t))) return ask();
+  if (isQuestion) {
+    if (!has(L.TOTAL) && (!name || tokens.every(questionWord))) return ask();
+    return result(has(L.TOTAL) && !name ? INTENTS.TOTAL : INTENTS.BALANCE);
+  }
+  if (/^(?:തെറ്റ്|(?:(?:അവസാന|അവസാനത്തെ|കഴിഞ്ഞ) എൻട്രി )?(?:മായ്ക്കൂ|മായ്ക്കുക|റദ്ദാക്കൂ))$/.test(sentence)) {
+    return result(INTENTS.UNDO);
+  }
+  if (has(L.TOTAL)) return result(INTENTS.TOTAL);
+  if (has(L.UNDO) || frame.yes || found?.unknown.length || (found && found.end !== found.start)) return ask();
+  // Normalisation strips punctuation and commas. Refuse malformed
+  // groupings, signs and fractions before they can change a figure.
+  if (/[-−+]\s*[\d൦-൯]|(?:^|\s)\.[\d൦-൯]|[%½¼¾]/.test(text)) return ask();
+  for (const [digits] of text.matchAll(/[0-9൦-൯]+(?:,[0-9൦-൯]+)+/g)) {
+    if (!/^[0-9൦-൯]{1,3}(?:,[0-9൦-൯]{2})*,[0-9൦-൯]{3}$/.test(digits)) return ask();
+  }
+
+  // An amount must be one complete number, with no stray currency or unit.
+  if (amount && (amount.groups !== 1 || amount.value === null || amount.value <= 0 ||
+      tokens.some(t => /\.\d{3}/.test(t)))) return ask();
+  const rest = tokens.filter((t, i) => {
+    if (i === found?.start || t === 'ഇന്ന്') return false;
+    if (!amount) return true;
+    if (i >= amount.start && i <= amount.end) return false;
+    return !((i === amount.end + 1 || i === amount.start - 1) && ['രൂപ', 'rupees', 'rs'].includes(t));
+  }).join(' ');
+  const role = found?.role;
+  if (!rest && tokens.includes('ഇന്ന്')) return ask();
+  if (!rest) return frame; // a bare name, amount or missing direction
+  if (/^(?:പഴയ ബാക്കി|പഴയ കടം)$/.test(rest)) return result(INTENTS.OPENING);
+  if (/^(?:ബാക്കി|കടം) (?:ആക്കൂ|ആക്കുക)$/.test(rest)) {
+    return name && amount && role !== 'recipient' ? result(null, { setTo: amount.value }) : ask();
+  }
+  if (/^(?:(?:കടത്തിൽ|ബാക്കിയിൽ) ?നിന്ന് )?(?:കുറയ്ക്കൂ|കുറക്കൂ|കുറയ്ക്കുക)$/.test(rest)) {
+    return result(INTENTS.PAYMENT, { uncertain: true });
+  }
+  if (/^(?:ബാക്കി|കണക്ക്|കിട്ടാനുണ്ട്|തരാനുണ്ട്|ബാക്കിയുണ്ട്)$/.test(rest)) {
+    return result(name ? INTENTS.BALANCE : INTENTS.TOTAL);
+  }
+  if (/^(?:(?:കടം|ബാക്കി|കണക്ക്) )?(?:മുഴുവൻ|മുഴുവനും) (?:തീർത്തു|തന്നു|അടച്ചു|കൊടുത്തു തീർത്തു)$/.test(rest)) {
+    return !amount && role !== 'recipient' ? result(INTENTS.PAYMENT, { full: true, uncertain: true }) : ask();
+  }
+  if (/^(?:തന്നു|അടച്ചു|വരവ്|തിരിച്ചു തന്നു|തിരികെ തന്നു|തിരിച്ചുതന്നു|തിരിച്ചടച്ചു|കൊടുത്തു ?തീർത്തു|കിട്ടി)$/.test(rest) ||
+      (role === 'source' && /^(?:നിന്ന്|നിന്നും) കിട്ടി$/.test(rest))) {
+    return role === 'recipient' ? ask() : result(INTENTS.PAYMENT);
+  }
+  if (/^(?:കടം|പറ്റ്|പറ്റു|പറ്റിൽ)(?: കൊടുത്തു| വാങ്ങി| എടുത്തു| എഴുതൂ| ചേർക്കൂ)?$/.test(rest) ||
+      (amount && rest === 'രൂപയുടെ സാധനം കടം വാങ്ങി') || /^(?:കണക്കിൽ|അക്കൗണ്ടിൽ) (?:എഴുതൂ|ചേർക്കൂ)$/.test(rest)) {
+    // "Ramesh's debt is 200" may be an existing balance.
+    if (role === 'possessive' && !/എഴുതൂ|ചേർക്കൂ/.test(rest)) return ask();
+    if (role === 'source' || (role === 'recipient' && /വാങ്ങി|എടുത്തു/.test(rest))) return ask();
+    return result(INTENTS.CREDIT);
+  }
+  return ask();
+}
+
 /**
  * @param {string} text  what the speech recogniser heard
  * @param {{expectAmount?: boolean}} [opts]  set when the app has just asked "how much?"
  */
 function parseUtterance(text, opts = {}) {
   const heard = tokenize(text);
+  // Keep the shared parser for mixed phrases whose only Malayalam is
+  // a number (for example "Imran ko ഇരുനൂറ്റി അമ്പത് udhaar").
+  const ml = heard.filter(isMalayalam);
+  if (ml.length && (ml.length === heard.length || ml.some(t => !isNumberWord(t)))) {
+    return parseSummary(heard) || parseMalayalam(heard, text, opts);
+  }
   // "Has Ramesh paid in full?" asks about the book. It must not change it.
   const endsAsQuestion = /[?？]\s*["'”’)]*\s*$/.test(String(text || ''));
   const correction = applyCorrection(heard);
@@ -601,14 +693,14 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     'करो', 'कर', 'करना', 'कीजिए', 'दो', 'दे', 'देना', 'दीजिए', 'लो', 'लीजिए', 'ले',
     'ho', 'hua', 'hue', 'kiya', 'kiye', 'diya', 'diye', 'हो', 'हुआ', 'हुए', 'किया', 'किए', 'दिया', 'दिए'];
   // "300 na karna", "50 na kaatna", "ना लिखो": told not to.
-  const NA_VERBS = ['karna', 'karo', 'kar', 'karen', 'likhna', 'likho', 'likh', 'dena', 'do', 'de', 'kaatna', 'kaato', 'katna',
-    'करना', 'करो', 'कर', 'लिखना', 'लिखो', 'लिख', 'देना', 'दो', 'दे', 'काटना', 'काटो'];
-  const naDenied = tokens.some((t, i) => (t === 'na' || t === 'ना') && NA_VERBS.includes(tokens[i + 1] || ''));
+  // "na kijiye", "न देना": any kar- / likh- / de- / kaat- verb after na.
+  const NA_VERB = /^(kar|kr|kij|kari|lik|de|di|do|kaat|kat|undo|करो|करना|कर|करें|कीज|करि|लिख|दे|दी|दो|काट|कट)/;
+  const naDenied = tokens.some((t, i) => (t === 'na' || t === 'ना' || t === 'न') && NA_VERB.test(tokens[i + 1] || ''));
   const FROM = ['se', 'से', 'from'];
   const GAVE = ['took', 'bought', 'purchased', 'diya', 'diye', 'दिया', 'दिए', 'liya', 'liye', 'लिया', 'लिए', 'gaya', 'गया'];
   const money = (t) => Boolean(t) && (isDigits(t) || isNumberWord(t) || L.matches(L.CURRENCY, t));
   // "please", "zara", "ji" around the instruction change nothing.
-  const FILLER = ['please', 'plz', 'pls', 'zara', 'jara', 'ji', 'bhai', 'bhaiya', 'जी', 'ज़रा', 'जरा', 'भाई', 'भैया'];
+  const FILLER = ['please', 'plz', 'pls', 'zara', 'jara', 'ji', 'bhai', 'bhaiya', 'yaar', 'yar', 'जी', 'ज़रा', 'जरा', 'भाई', 'भैया', 'प्लीज', 'प्लीज़', 'यार'];
   const reduceAt = tokens.findIndex((t, i) => {
     if (!L.matches(L.REDUCE, t)) return false;
     const before = tokens.slice(0, i).filter((w) => !FILLER.includes(w));
@@ -672,7 +764,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const balanceTalk = balWordAt > 0 && (BAL_WORD.includes(tokens[balWordAt]) ||
     ['ka', 'ke', 'ki', 'का', 'के', 'की', nameLast].includes(tokens[balWordAt - 1]));
   if (name && amount && amount.value !== null && balanceTalk && !isQuestion && !asksBalance && intent !== INTENTS.REMIND &&
-      !reduced && !naDenied && !tokens.some((t) => L.matches(L.FIRST_PERSON, t))) {
+      (!reduced || tokens[amount.start - 1] === 'to') && !naDenied && !tokens.some((t) => L.matches(L.FIRST_PERSON, t))) {
     const digitAt = (i) => i >= 0 && i < tokens.length && isDigits(tokens[i]);
     // A figure said and taken back: "700 nahi", "not 700", "instead of 700".
     const NO = ['nahi', 'nahin', 'नहीं', 'not'];
@@ -687,22 +779,28 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     const kept = dropped !== -1 ? amountIn(tokens.filter((_, i) => i !== dropped)) : null;
     // "set / change / make ... balance (to) 300", "balance should be 300".
     const SET_EN = ['set', 'change', 'make', 'update', 'correct', 'fix'];
-    const setEn = tokens.some((t) => SET_EN.includes(t)) || tokens.some((t, i) => t === 'should' && tokens[i + 1] === 'be');
+    const setEn = tokens.some((t) => SET_EN.includes(t)) || tokens.some((t, i) => t === 'should' && tokens[i + 1] === 'be') ||
+      (reduced && tokens[amount.start - 1] === 'to');
     // "Ramesh ka baaki/udhaar 300 kar do / karo / hai / rakho": the figure right after the balance word.
-    const SET_HI = ['kar', 'karo', 'kardo', 'kijiye', 'kariye', 'hai', 'he', 'rakho', 'rakh', 'hona', 'set', 'कर', 'करो', 'कीजिए', 'है', 'रखो', 'होना'];
+    const SET_HI = ['kar', 'karo', 'kardo', 'karna', 'karde', 'kr', 'krdo', 'karen', 'karein', 'kijiye', 'kariye', 'hai', 'he', 'rakho', 'rakh',
+      'hona', 'set', 'कर', 'करो', 'करदो', 'करना', 'करें', 'कीजिए', 'करिए', 'है', 'रखो', 'होना'];
     // The figure right after the balance word ("udhaar 300", "udhaar teen sau rupaye", "baaki ab 300"),
     // then a set verb.
-    const lead = ['ab', 'अब', 'to', 'is'].includes(tokens[balWordAt + 1]) ? 2 : 1;
-    const figureEnd = amount.start === balWordAt + lead ? amount.end : -1;
+    let lead = balWordAt + 1;
+    while (['ab', 'अब', 'to', 'is'].includes(tokens[lead]) || L.matches(L.CURRENCY, tokens[lead] || '')) lead++; // "udhaar ₹300", "udhaar is 300"
+    // "udhaar 700 se 300 kar do": from one figure to the next.
+    const fromTo = digitAt(lead) && ['se', 'से'].includes(tokens[amount.end + 1]) ? amountIn(tokens.slice(amount.end + 2)) : null;
+    const figureEnd = amount.start === lead ? (fromTo ? amount.end + 2 + fromTo.end : amount.end) : -1;
     let k = figureEnd + 1;
     while (figureEnd !== -1 && tokens[k] && L.matches(L.CURRENCY, tokens[k])) k++;
-    const setHi = figureEnd !== -1 && SET_HI.includes(tokens[k] || '');
+    // "Ramesh's udhaar is 300": nothing after the figure, said as a fact about the balance.
+    const setHi = figureEnd !== -1 && (SET_HI.includes(tokens[k] || '') || (tokens[balWordAt + 1] === 'is' && !tokens[k]));
     // "from 700 to 300": the figure after "to".
     const toAt = tokens.lastIndexOf('to');
     const toAmount = setEn && toAt !== -1 ? amountIn(tokens.slice(toAt + 1)) : null;
     if (kept && kept.value !== null) setTo = kept.value;
     else if (dropped === -1 && !has(L.NEGATION) && (setEn || setHi)) {
-      setTo = toAmount && toAmount.value !== null ? toAmount.value : amount.value;
+      setTo = toAmount && toAmount.value !== null ? toAmount.value : fromTo && fromTo.value !== null ? fromTo.value : amount.value;
     }
     if (setTo !== null) { intent = null; full = false; }
   }

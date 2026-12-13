@@ -129,7 +129,7 @@ for (const answer of ['haan', 'nahi']) {
     const before = h.entries();
     const ear = h.sessions[0];
     ear.onPartial('Munshi');
-    h.tick(500);
+    h.tick(100); // the rest follows inside the 150 ms wake window
     const sentence = answer === 'haan' ? 'Munshi, Ramesh ko 200 udhaar' : 'मुँशी रमेश दो सौ रुपये उधार';
     ear.onPartial(sentence);
     if (answer === 'haan') ear.onFinal(sentence, { level: 1, confidence: 1 });

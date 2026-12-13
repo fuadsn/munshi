@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#7e1a12">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <meta name="description" content="Munshi: a voice-first credit ledger for small shops. Speak in Hindi or English.">
+  <meta name="description" content="Munshi: a voice-first credit ledger for small shops. Speak in Hindi, English or Malayalam.">
   <title>Munshi · मुंशी</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -73,6 +73,7 @@
     <div class="lang-switch" role="group" aria-label="Language" id="langSwitch">
       <button type="button" data-lang="hi" lang="hi">हिंदी</button>
       <button type="button" data-lang="en" lang="en">English</button>
+      <button type="button" data-lang="ml" lang="ml">മലയാളം</button>
     </div>
   </header>
 
@@ -108,7 +109,7 @@
           <button type="submit" data-i18n="send"></button>
         </form>
       </details>
-      <p class="type-hint">Wispr Flow से बोलें — अपने आप जुड़ जाएगा / Dictate with Wispr Flow — it saves itself</p>
+      <p class="type-hint" data-i18n="dictationHint"></p>
 
       <label class="toggle">
         <input type="checkbox" id="speakToggle" checked>
@@ -220,7 +221,7 @@
         </form>
         <section id="setupBalances" hidden>
           <p data-i18n="setupBalanceHint"></p>
-          <p class="setup-example" lang="hi-Latn">Ramesh ka purana 500 baaki hai</p>
+          <p class="setup-example" data-i18n="setupExample"></p>
           <div id="setupVoice"></div>
           <ul id="setupEntries" class="entries" aria-live="polite"></ul>
         </section>

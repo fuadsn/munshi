@@ -9,7 +9,7 @@
  *   "two hundred and fifty", "ഇരുനൂറ്റി അമ്പത്"
  */
 
-const { normalizeText, isDigits } = require('./normalize');
+const { normalizeText, isDigits, isMalayalam } = require('./normalize');
 
 function table(pairs) {
   const map = new Map();
@@ -91,7 +91,7 @@ const ADDITIVE = table([
   ...HINDI_1_TO_99.map((w, i) => [w, i]).filter(([w]) => w),
 
   // Malayalam (standalone and combining forms are simply added together)
-  ['ഒന്ന്', 1], ['രണ്ട്', 2], ['മൂന്ന്', 3], ['നാല്', 4], ['അഞ്ച്', 5],
+  ['ഒന്ന് ഒരു', 1], ['രണ്ട്', 2], ['മൂന്ന്', 3], ['നാല്', 4], ['അഞ്ച്', 5],
   ['ആറ്', 6], ['ഏഴ്', 7], ['എട്ട്', 8], ['ഒമ്പത് ഒൻപത്', 9], ['പത്ത്', 10],
   ['പതിനൊന്ന്', 11], ['പന്ത്രണ്ട്', 12], ['പതിമൂന്ന്', 13], ['പതിനാല്', 14],
   ['പതിനഞ്ച്', 15], ['പതിനാറ്', 16], ['പതിനേഴ്', 17], ['പതിനെട്ട്', 18],
@@ -99,14 +99,30 @@ const ADDITIVE = table([
   ['മുപ്പത്', 30], ['നാല്പത് നാൽപത് നാൽപ്പത്', 40], ['അമ്പത്', 50], ['അറുപത്', 60],
   ['എഴുപത്', 70], ['എൺപത്', 80], ['തൊണ്ണൂറ്', 90],
   ['നൂറ് നൂറ്റി', 100], ['ഇരുനൂറ് ഇരുന്നൂറ് ഇരുനൂറ്റി ഇരുന്നൂറ്റി', 200],
-  ['മുന്നൂറ് മുന്നൂറ്റി', 300], ['നാനൂറ് നാന്നൂറ് നാനൂറ്റി', 400],
-  ['അഞ്ഞൂറ് അഞ്ഞൂറ്റി', 500], ['അറുനൂറ് അറുന്നൂറ് അറുനൂറ്റി', 600],
-  ['എഴുനൂറ് എഴുന്നൂറ് എഴുനൂറ്റി', 700], ['എണ്ണൂറ് എണ്ണൂറ്റി', 800],
+  ['മുന്നൂറ് മുന്നൂറ്റി', 300], ['നാനൂറ് നാന്നൂറ് നാനൂറ്റി നാന്നൂറ്റി', 400],
+  ['അഞ്ഞൂറ് അഞ്ഞൂറ്റി', 500], ['അറുനൂറ് അറുന്നൂറ് അറുനൂറ്റി അറുന്നൂറ്റി', 600],
+  ['എഴുനൂറ് എഴുന്നൂറ് എഴുനൂറ്റി എഴുന്നൂറ്റി', 700], ['എണ്ണൂറ് എണ്ണൂറ്റി', 800],
   ['തൊള്ളായിരം തൊള്ളായിരത്തി', 900], ['ആയിരം ആയിരത്തി', 1000],
   ['രണ്ടായിരം രണ്ടായിരത്തി', 2000], ['മൂവായിരം മൂവായിരത്തി', 3000],
   ['നാലായിരം നാലായിരത്തി', 4000], ['അയ്യായിരം അയ്യായിരത്തി', 5000],
-  ['പതിനായിരം', 10000],
+  ['ആറായിരം ആറായിരത്തി', 6000], ['ഏഴായിരം ഏഴായിരത്തി', 7000],
+  ['എട്ടായിരം എട്ടായിരത്തി', 8000], ['ഒമ്പതിനായിരം ഒൻപതിനായിരം', 9000], ['പതിനായിരം', 10000],
 ]);
+
+// Malayalam tens join the unit (അമ്പത്തഞ്ച്, ഇരുപത്തിരണ്ട്).
+for (const [i, stem] of ['ഇരുപത്ത', 'മുപ്പത്ത', 'നാൽപ്പത്ത', 'അമ്പത്ത', 'അറുപത്ത', 'എഴുപത്ത', 'എൺപത്ത', 'തൊണ്ണൂറ്റ'].entries()) {
+  for (const [j, suffix] of ['ൊന്ന്', 'ിരണ്ട്', 'ിമൂന്ന്', 'ിനാല്', 'ഞ്ച്', 'ാറ്', 'േഴ്', 'െട്ട്', 'ൊമ്പത്'].entries()) {
+    ADDITIVE.set(stem + suffix, (i + 2) * 10 + j + 1);
+  }
+}
+
+// Both split and joined spellings occur in transcripts, as do the
+// final vowels in നൂറു രൂപ and അമ്പതു രൂപ.
+for (const [word, value] of ADDITIVE) {
+  if (!isMalayalam(word)) continue;
+  if (word.endsWith('റ്റി') && value >= 100) ADDITIVE.set(word.slice(0, -1) + 'മ്പത്', value + 50);
+  if (word.endsWith('്') && value >= 10) ADDITIVE.set(word.slice(0, -1) + 'ു', value);
+}
 
 const MULTIPLIER = table([
   ['hundred hundreds हंड्रेड हन्ड्रेड हंडरेड sau सौ', 100],
@@ -135,7 +151,7 @@ const OFFSET = table([
  */
 const AMBIGUOUS = new Set(
   ['ek', 'do', 'das', 'dus', 'saath', 'sath', 'tin', 'char', 'che', 'ath', 'bis', 'tis',
-    'one', 'एक', 'दो', 'ഒന്ന്'].map(normalizeText),
+    'one', 'एक', 'दो', 'ഒന്ന്', 'ഒരു'].map(normalizeText),
 );
 
 const isNumberWord = (t) =>
@@ -167,7 +183,11 @@ function readNumberWords(tokens, start, isCurrency = () => false) {
         const english = ENGLISH_VALUES.has(tokens[i - 1]) && ENGLISH_VALUES.has(t);
         const tensUnits = english && prev >= 20 && v >= 1 && v <= 9;
         // Malayalam has words for hundreds and thousands with smaller tails.
-        const tail = prev >= 100 && v < prev;
+        // Only a combining form joins two Malayalam numbers. Never add
+        // "അഞ്ഞൂറ് ഇരുന്നൂറ്" as if it meant a single 700.
+        const tail = isMalayalam(tokens[i - 1]) || isMalayalam(t)
+          ? /ത്തി$|റ്റി$/.test(tokens[i - 1]) && isMalayalam(t) && v < (prev >= 1000 ? 1000 : 100)
+          : prev >= 100 && v < prev;
         if (english && i === start + 1 && prev >= 1 && prev <= 9 && v >= 10) {
           current *= 100;
           shorthand = true;
@@ -212,6 +232,7 @@ function readNumberWords(tokens, start, isCurrency = () => false) {
   }
 
   if (!sawWord) return null;
+  if (/(?:ത്തി|റ്റി)$/.test(tokens[i - 1])) range = true; // unfinished compound
   if (fraction !== null) total += fraction;
   if (offset) current = (current || 1) + offset;
   return { value: range ? null : total + current, start, end: i - 1, sawMultiplier, onlyAmbiguous };

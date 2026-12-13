@@ -172,7 +172,7 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
 /* phone: the Dock design, one page at a time */
 @media (max-width: 899px) {
   .bahi { padding: calc(env(safe-area-inset-top) + 20px) 0 calc(env(safe-area-inset-bottom) + 28px); }
-  .b-head { height: 32px; padding: 0 22px; }
+  .b-head { height: 34px; padding: 0 18px; gap: 8px; }
   .b-title { font-size: 22px; }
   .b-sub { display: none; }
   .bahi .lang-switch button, .b-link { white-space: nowrap; }
@@ -181,7 +181,7 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
   .b-brand { gap: 10px; }
   .b-tools { gap: 12px; }
   .b-link { font-size: 13px; }
-  .bahi .lang-switch button { height: 28px; padding: 0 10px; font-size: 13px; }
+  .bahi .lang-switch button { height: 28px; padding: 0 8px; font-size: 13px; }
   .b-stats { margin-top: 20px; padding: 0 22px; grid-template-columns: 1fr auto auto; column-gap: 24px; }
   .b-stats .s3 { display: none; }
   .b-spread { margin: 18px 10px 0; gap: 0; }
@@ -209,3 +209,16 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
 
 .b-sumrow { display: flex; justify-content: space-between; gap: 24px; max-width: 420px; margin: 0 auto; width: 100%; }
 .b-sumrow .amt { color: #ffc93c; font-variant-numeric: tabular-nums; }
+
+#setupHeader { display: flex; justify-content: center; }
+:lang(ml) .b-lab, :lang(ml) .b-kick, #setupHeader { display: flex; justify-content: center; }
+:lang(ml) .b-label { letter-spacing: normal; }
+:lang(ml) .b-slip-title { font-size: 22px; line-height: 1.45; }
+:lang(ml) .b-wake { flex-wrap: wrap; justify-content: center; }
+@media (max-width: 420px) {
+  .bahi .lang-switch button { padding: 0 6px; }
+  :lang(ml) .b-foot .b-c1 { flex-direction: column; gap: 0; }
+  :lang(ml) .b-jod { font-size: 17px; }
+  :lang(ml) .b-chip { font-size: 14px; padding: 0 6px; white-space: normal; }
+}
+#setupHeader .lang-switch { background: var(--cloth); }

@@ -6,6 +6,17 @@
   'use strict';
 
   const WORDS = {
+    ml: {
+      listening: 'കേൾക്കുന്നുണ്ട്…', forming: 'കേൾക്കുന്നുണ്ട്…', provisional: 'എഴുതുന്നു · മാറ്റാൻ വീണ്ടും പറയൂ',
+      final: '✓ എഴുതി', asking: 'ഒരു ചോദ്യം', answer: 'ബാക്കി', error: 'മനസ്സിലായില്ല',
+      timing: ms => `കേട്ടു → എഴുതി ${ms} ms`, learned: 'പഠിച്ചു', undo: 'മായ്ക്കൂ',
+      errorText: 'മൈക്ക് അമർത്തി വീണ്ടും പറയൂ.', credit: 'കടം', payment: 'വരവ്',
+      remind: 'ഓർമ്മിപ്പിക്കൂ', send: 'WhatsApp വഴി അയയ്ക്കൂ', upi: 'UPI ലിങ്ക് ചേർത്തു',
+      titles: { today: 'ഇന്നത്തെ കണക്ക്', yesterday: 'ഇന്നലത്തെ കണക്ക്', week: 'ഈ ആഴ്ച', month: 'ഈ മാസം',
+        outstanding: 'മൊത്തം ബാക്കി', top: 'ഏറ്റവും കൂടുതൽ ബാക്കി', overdue: '30 ദിവസം കഴിഞ്ഞ ബാക്കി',
+        all: 'എല്ലാവരുടെയും ബാക്കി', allPaid: 'എല്ലാവരുടെയും വരവ്' },
+      entries: 'എൻട്രികൾ', customers: 'ഇടപാടുകാർ', customer: 'പേര്', due: 'മൊത്തം ബാക്കി', oldDue: 'പഴയ ബാക്കി', paid: 'വരവ്',
+    },
     hi: {
       listening: 'सुन रहा हूं…', forming: 'सुन रहा हूं…', provisional: 'लिख रहा हूं · बदलना हो तो बोलिए',
       final: '✓ खाते में लिखा', asking: 'एक सवाल', answer: 'बाकी', error: 'समझ नहीं आया',
@@ -30,7 +41,7 @@
   const DEFAULT_GRACE_MS = 3000; // ponytail: guess until app.js passes model.graceMs
 
   function words() {
-    const lang = document.documentElement.lang === 'en' ? 'en' : 'hi';
+    const lang = WORDS[document.documentElement.lang] ? document.documentElement.lang : 'hi';
     const i18n = (window.MUNSHI_I18N && window.MUNSHI_I18N[lang]) || {};
     return { ...WORDS[lang], opening: i18n.opening, credit: i18n.credit || WORDS[lang].credit, payment: i18n.payment || WORDS[lang].payment };
   }

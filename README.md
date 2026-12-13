@@ -11,7 +11,7 @@ shopkeeper already says it:
 
 > "रमेश को 200 रुपये उधार" → *"Ramesh के खाते में 200 रुपये उधार लिख दिया। अब कुल बाकी 650 रुपये।"*
 
-It understands Hindi, Hinglish and English, writes the entry, and reads the
+It understands Hindi, Hinglish, English and Malayalam, writes the entry, and reads the
 new balance back aloud so the shopkeeper never has to look at the screen.
 
 Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon. Track: **small business**.
@@ -31,7 +31,7 @@ Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon. Track: *
 
 - **Written the moment you finish.** The engine runs in the browser, so there is no network wait. A sentence ending on "udhaar", "diye" or "jama" is written 0–3 ms after the last word, and the median across all test sentences is 2 ms (real Chrome, seeded harness in `test/e2e`). Late words still change it: "…nahi diya", "…nahi nahi 300".
 - **Never a wrong entry.** When unsure it asks instead of guessing: a new name ("naya khata kholun?"), two amounts, a range ("do teen sau"), a promise ("kal dega"), an unusual amount, or speech the recogniser was not sure of ("₹150 जमा — सही है?").
-- **Hindi, Hinglish and English**, Devanagari or romanised, in one sentence.
+- **Hindi, Hinglish, English and Malayalam.** Use Malayalam script for typed Malayalam.
 - **Offline Hindi hearing** in the browser (Vosk, 44 MB, after a one-time download), and hands-free "Munshi, …" in that mode.
 - **Crowded shop:** noise and echo filtering on the mics Munshi opens, and a learned owner voice level, so quieter voices around the counter are ignored or read back.
 - **WhatsApp reminder with a UPI pay link:** "Ramesh ko yaad dilao". One scan of the shop's UPI QR sets it up.
@@ -46,8 +46,8 @@ Built for the **Scaler × Wispr Flow "India Runs on Voice"** hackathon. Track: *
 docker compose up
 ```
 
-Then open **http://localhost:3000** in Chrome or Edge. Pick **हिंदी / Hinglish**
-for Hindi or mixed Hindi-English speech, and **English** for English.
+Then open **http://localhost:3000** in Chrome or Edge. Pick **हिंदी** for
+Hindi or Hinglish, **English** for English, or **മലയാളം** for Malayalam.
 
 That is the whole setup. There is no `.env` file to create and **no API key is
 needed**. The first start loads a few sample customers so the screen is not
@@ -65,16 +65,24 @@ exports all entries in rupees for the accountant, with dates in Indian time.
 2. Say what happened.
 3. The entry is written and the reply is spoken back.
 
-| You want to | Hindi / Hinglish | English |
-| --- | --- | --- |
-| Give credit | रमेश को 200 रुपये उधार | Ramesh took 200 rupees on credit |
-| Add an old balance after confirmation | रमेश का पुराना 300 बकाया है | Opening balance Ramesh 300 |
-| Record a payment | रमेश ने 100 रुपये दिए | Ramesh paid 100 rupees |
-| Clear an account in one go | रमेश ने पूरा पैसा दे दिया | Ramesh paid in full |
-| Ask a balance | रमेश का कितना बाकी है | How much does Ramesh owe? |
-| Ask the total | कुल कितना उधार है | Who owes the most? |
-| Prepare a WhatsApp reminder | रमेश को याद दिलाओ | Remind Ramesh |
-| Fix a mistake | पिछली एंट्री हटाओ | Undo the last entry |
+| You want to | Hindi / Hinglish | English | Malayalam |
+| --- | --- | --- | --- |
+| Give credit | रमेश को 200 रुपये उधार | Ramesh took 200 rupees on credit | രമേശിന് 200 രൂപ കടം |
+| Add an old balance after confirmation | रमेश का पुराना 300 बकाया है | Opening balance Ramesh 300 | രമേശിന്റെ പഴയ ബാക്കി 300 രൂപ |
+| Record a payment | रमेश ने 100 रुपये दिए | Ramesh paid 100 rupees | രമേശ് 100 രൂപ തന്നു |
+| Clear an account in one go | रमेश ने पूरा पैसा दे दिया | Ramesh paid in full | രമേശ് മുഴുവൻ തീർത്തു |
+| Ask a balance | रमेश का कितना बाकी है | How much does Ramesh owe? | രമേശിന്റെ ബാക്കി എത്ര |
+| Ask the total | कुल कितना उधार है | Who owes the most? | മൊത്തം ബാക്കി |
+| Prepare a WhatsApp reminder | रमेश को याद दिलाओ | Remind Ramesh | രമേശിനെ ഓർമ്മിപ്പിക്കൂ |
+| Fix a mistake | पिछली एंट्री हटाओ | Undo the last entry | തെറ്റ് |
+
+For Malayalam, Chrome uses `ml-IN` and waits for the final words. Sarvam
+detects the language automatically. The “Munshi” wake word still uses the
+Hindi Vosk model. Say it on its own, then speak Malayalam when the mic opens.
+
+Say “രമേശിന്റെ കടത്തിൽ നിന്ന് 50 കുറയ്ക്കൂ” to record ₹50 as a payment or
+“രമേശിന്റെ ബാക്കി 300 ആക്കൂ” to set the balance to ₹300. Munshi reads back
+the change before writing it. Say “അതെ” to confirm or “വേണ്ട” to cancel.
 
 Things that make it work in a real shop:
 
@@ -83,9 +91,9 @@ Things that make it work in a real shop:
   Tap **Send on WhatsApp** to choose the recipient.
 - **It asks when something is missing.** Say "Kiran ko udhaar likho" and it asks
   "कितने रुपये?", opens the mic again, and "do sau" completes the entry.
-- **One customer across languages and scripts.** "Ramesh" and "रमेश" are the
-  same account, and an English reply spells a Hindi-script name in Latin
-  letters so the English voice can read it.
+- **One customer across languages and scripts.** "Ramesh", "रमेश" and "രമേശ്"
+  share an account. English and Malayalam replies spell Devanagari names in
+  Latin letters.
 - **No duplicate accounts from misheard names.** Speech recognition sometimes
   glues a stray word onto a name ("Ramesh made…"). A spoken name is matched
   against the accounts that already exist first, so that entry goes to Ramesh.
@@ -93,7 +101,7 @@ Things that make it work in a real shop:
   "did you mean Ramesh?" and takes yes or no instead of guessing. Say "naya
   khata Ramesh Kumar" to open a separate account on purpose.
 - **Spoken numbers.** "ढाई सौ", "साढ़े तीन हज़ार", "fifteen hundred" and
-  "two hundred and fifty", as well as plain digits.
+  "two hundred and fifty", "ഇരുനൂറ്റി അമ്പത്", and plain digits.
 - **Safe with money.** Every entry is read back. A payment from a name that is
   not in the book is refused and a close match is suggested. A sentence about
   something that did not happen ("Ramesh ne paise nahi diye") writes nothing.
@@ -192,7 +200,7 @@ All optional. See [`.env.example`](.env.example).
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SHOP_NAME` | `My Shop` | Name shown under the title |
-| `DEFAULT_LANG` | `hi` | `hi` or `en` |
+| `DEFAULT_LANG` | `hi` | `hi`, `en` or `ml` |
 | `SEED_DEMO_DATA` | `true` | Load sample customers on the first start |
 | `SARVAM_API_KEY` | not set | Turns on server-side speech. Without it the app uses browser speech and the page shows "Server speech: key not set" |
 
@@ -263,19 +271,18 @@ negation into a credit.
   0.8 s in the middle of a sentence ends it; Munshi then asks for whatever is
   missing. Tapping the mic again always ends the sentence at once.
 - Browsers only allow the microphone on `localhost` or over HTTPS.
-- Spoken replies need a Hindi or English voice on the device. Where one is
+- Spoken replies need a voice for the selected language on the device. If it is
   missing the reply is shown as text instead of being read by the wrong voice.
 - Recognition quality for names and accents is whatever the speech source
   gives. The parser is tested on transcripts; it has not yet been measured
   against field recordings from real shops.
-- Hindi and English are the supported languages. The parser also contains
-  groundwork for Malayalam (word lists, case endings, tests), which is switched
-  off in the app until a native speaker has reviewed it.
+- Malayalam is enabled. A native speaker has not yet reviewed the phrases
+  or replies. Munshi asks for clarification when a command is unclear.
 - One shop, one ledger, no login. This is a prototype of the core flow.
 
 ## What comes next
 
 - Measure both speech sources on real counter recordings, and add a
   self-hosted option (Bhashini or AI4Bharat models).
-- More languages: Malayalam first, then Tamil, Telugu, Bengali and Marathi.
+- Add Tamil, Telugu, Bengali and Marathi.
 - Multi-shop accounts.

@@ -33,8 +33,7 @@ const CURRENCY = wordClass(
 
 const UNDO = wordClass(
   'undo cancel galat galti hatao hata hatado mitao mita delete remove erase wrong mistake ' +
-  'radd गलत गलती हटाओ हटा मिटाओ मिटा कैंसिल कैंसल रद्द डिलीट अनडू',
-  ['തെറ്റ', 'മായ്ക്ക', 'മായ്ച്ച', 'റദ്ദാക്ക', 'ക്യാൻസൽ', 'ഡിലീറ്റ്'],
+  'radd गलत गलती हटाओ हटा मिटाओ मिटा कैंसिल कैंसल रद्द डिलीट अनडू തെറ്റ് മായ്ക്കൂ മായ്ക്കുക റദ്ദാക്കൂ ക്യാൻസൽ ഡിലീറ്റ്',
 );
 
 const TOTAL = wordClass(
@@ -46,7 +45,7 @@ const TOTAL = wordClass(
 const QUESTION = wordClass(
   'kitna kitne kitni how what whats kya who whose kiska kiski kiske kaun ' +
   'कितना कितने कितनी क्या किसका किसकी किसके कौन',
-  ['എത്ര'],
+  ['എത്ര', 'എപ്പോൾ', 'എന്ത്', 'ആരാണ്', 'ആർക്ക്', 'ആരുടെ', 'എങ്ങനെ'],
 );
 
 const BALANCE = wordClass(
@@ -56,7 +55,7 @@ const BALANCE = wordClass(
 );
 
 // These mark an earlier debt only alongside a balance or credit word.
-const OPENING = wordClass('purana puraana purani puraani purane puraane पुराना पुरानी पुराने already opening old');
+const OPENING = wordClass('purana puraana purani puraani purane puraane पुराना पुरानी पुराने already opening old പഴയ');
 
 // The customer handed money to the shop.
 const PAY_STRONG = wordClass(
@@ -64,8 +63,7 @@ const PAY_STRONG = wordClass(
   'paid pays pay paying payment received receive repaid repay returned return settled settle cleared deposit deposited ' +
   'aaye aaya aagaye aagaya bhugtan sent transferred transfer bheje bheja bhej ' +
   'जमा चुकाया चुकाए चुकाई चुका चुकता वापस लौटाया लौटाए लौटा मिले मिला मिली मिल पेमेंट पेड रिसीव रिसीव्ड आए आया ' +
-  'भुगतान भेजे भेजा भेज ट्रांसफर',
-  ['തന്ന', 'കിട്ടി', 'അടച്ച', 'തിരിച്ച', 'തിരികെ', 'വരവ'],
+  'भुगतान भेजे भेजा भेज ट्रांसफर തന്നു കിട്ടി അടച്ചു വരവ് തിരിച്ചുതന്നു തിരിച്ചടച്ചു',
 );
 
 // The customer took goods without paying.
@@ -73,18 +71,16 @@ const PAY_STRONG = wordClass(
 // (finale spec 4): "Ramesh ko 200 karza" asks "udhaar ya jama?", the answer is
 // remembered in the ledger's memory.words, and the next "karza" needs no question.
 const CREDIT_STRONG = wordClass(
-  'udhaar udhar udhari udhaari udaar udhra उदार credit loan loans borrowed borrow borrows borrowing charge charged charges debit debited उधार उधारी क्रेडिट लोन',
-  ['കടം', 'കടമ', 'പറ്റ്', 'പറ്റിൽ', 'പറ്റില'],
+  'udhaar udhar udhari udhaari udaar udhra उदार credit loan loans borrowed borrow borrows borrowing charge charged charges debit debited उधार उधारी क्रेडिट लोन കടം പറ്റ് പറ്റിൽ പറ്റു',
 );
 
 // "gave" is a payment or a credit depending on who gave to whom.
 const GIVE = wordClass(
-  'diya diye diyaa di de dee dekar gave give gives giving given दिया दिए दिये दी दे देकर गेव',
-  ['കൊടുത്ത'],
+  'diya diye diyaa di de dee dekar gave give gives giving given दिया दिए दिये दी दे देकर गेव കൊടുത്തു',
 );
 // Only these say the giving has already happened. A bare "give" or "de" may be
 // a request, a promise or an obligation, so it is never read as money received.
-const GIVE_DONE = wordClass('diya diye diyaa di dekar gave given giving दिया दिए दिये दी देकर गेव', ['കൊടുത്ത']);
+const GIVE_DONE = wordClass('diya diye diyaa di dekar gave given giving दिया दिए दिये दी देकर गेव കൊടുത്തു');
 // "de gaya" (gave and left), "de chuka" (has given), "de raha hai" (is giving right now)
 const DONE_AFTER_STEM = wordClass(
   'gaya gayi gaye chuka chuki chuke raha rahi rahe गया गई गयी गए चुका चुकी चुके रहा रही रहे',
@@ -157,15 +153,13 @@ const FIRST_PERSON = wordClass(
 // "took" is a credit, unless it is "took from <customer>".
 const TAKE = wordClass(
   'liya liye li le lee took take taken bought buy purchased kharida kharide kharidi got ' +
-  'लिया लिए लिये ली ले खरीदा खरीदे खरीदी',
-  ['വാങ്ങി', 'എടുത്ത'],
+  'लिया लिए लिये ली ले खरीदा खरीदे खरीदी വാങ്ങി എടുത്തു',
 );
 
 // "write it down" style verbs: a credit unless something stronger says otherwise.
 const CREDIT_WEAK = wordClass(
   'likho likh likhna likhiye likhdo add put jodo jod chadhao chadha daalo dalo daal note ' +
-  'लिखो लिख लिखना लिखिए जोड़ो जोड़ चढ़ाओ चढ़ा डालो डाल नोट ऐड एड',
-  ['എഴുത', 'ചേർക്ക'],
+  'लिखो लिख लिखना लिखिए जोड़ो जोड़ चढ़ाओ चढ़ा डालो डाल नोट ऐड एड എഴുതൂ ചേർക്കൂ',
 );
 
 const HELP = wordClass('help madad मदद हेल्प', ['സഹായ']);
@@ -173,12 +167,12 @@ const HELP = wordClass('help madad मदद हेल्प', ['സഹായ'])
 // "Sunita ne poora paisa de diya": pay off whatever is due, no amount spoken.
 const FULL = wordClass(
   'poora pura poore puri poori saara sara saare saari sab sabhi full fully entire everything complete all whole ' +
-  'पूरा पूरे पूरी सारा सारे सारी सब सभी फुल',
+  'पूरा पूरे पूरी सारा सारे सारी सब सभी फुल മുഴുവൻ മുഴുവനും',
 );
-const SETTLE = wordClass('chukta settled settle cleared clear khatam khatm barabar चुकता खत्म बराबर क्लियर सेटल');
+const SETTLE = wordClass('chukta settled settle cleared clear khatam khatm barabar चुकता खत्म बराबर क्लियर सेटल തീർത്തു കൊടുത്തുതീർത്തു');
 // Answers to "did you mean Ramesh?"
-const YES = wordClass('yes yeah yep yup haan han ha ji sahi theek thik correct right ok okay bilkul हां जी सही ठीक बिल्कुल');
-const NO = wordClass('no nope nahi nahin galat wrong नहीं ना गलत');
+const YES = wordClass('yes yeah yep yup haan han ha ji sahi theek thik correct right ok okay bilkul हां जी सही ठीक बिल्कुल അതെ ശരി ഉവ്വ് ആം');
+const NO = wordClass('no nope nahi nahin galat wrong नहीं ना गलत ഇല്ല വേണ്ട അല്ല');
 // "naya khata Ramesh Kumar": open a separate account even if a similar one exists.
 const NEW_ACCOUNT = wordClass('new naya nayi नया नई');
 // "clear hai" describes the account; it is not an instruction to settle it.
@@ -189,7 +183,7 @@ const QUESTION_START = wordClass('is are was were did does has have had kya क�
 const REQUEST_START = wordClass('can could would will please kindly');
 
 // "Ramesh ne paise nahi diye": something did NOT happen, so nothing is written.
-const NEGATION = wordClass('nahi nahin not never didn hasn doesn wasn don mat नहीं मत');
+const NEGATION = wordClass('nahi nahin not never didn hasn doesn wasn don mat नहीं मत ഇല്ല വേണ്ട അല്ല തന്നില്ല അടച്ചില്ല കൊടുത്തില്ല വാങ്ങിയില്ല കിട്ടിയില്ല തീർത്തില്ല');
 
 // Units: "2 kilo chawal" is a quantity of goods, never an amount of money.
 const UNIT = wordClass(
@@ -217,7 +211,7 @@ const CORRECTION_WEAK = wordClass('nahi nahin no नहीं');
 
 // "Ramesh ko yaad dilao", "remind Ramesh": a payment reminder. Never money.
 const REMIND = wordClass(
-  'remind reminds reminder reminders tagada tagaada yaad yad याद रिमाइंड रिमाइंडर तगादा',
+  'remind reminds reminder reminders tagada tagaada yaad yad याद रिमाइंड रिमाइंडर तगादा ഓർമ്മിപ്പിക്കൂ ഓർമിപ്പിക്കൂ ഓർമ്മിപ്പിക്കുക ഓർമിപ്പിക്കുക',
 );
 
 // "galat" / "wrong" right after an entry takes that entry back.
@@ -282,7 +276,7 @@ const STOPWORDS = wordClass(
   'मनी इन एडवांस अमाउंट हाफ बिल टाइम मेड मेक डन गिव टेक ओन ऑन द ऑफ फॉर टू फ्रॉम हैज है़ज ' +
   // Malayalam (exact forms)
   'നിന്ന് നിന്നും ആണ് ആണോ ഉണ്ട് ഉണ്ടോ ഇന്ന് ഇന്നലെ ഇപ്പോൾ പണം പൈസ ഈ ആ ഒരു ഞാൻ എന്റെ എനിക്ക് ' +
-  'വീണ്ടും കൂടി ആയി എന്ന പേരിൽ അവസാന',
+  'വീണ്ടും കൂടി ആയി എന്ന പേരിൽ അവസാന ഇതുവരെ ഇതു വരെ ഇന്നത്തെ തിരിച്ചു തിരികെ കടത്തിൽ കടത്തിൽനിന്ന് ആക്കൂ ആക്കുക തന്നിട്ടുണ്ട് അടച്ചിട്ടുണ്ട് കൊടുത്തിട്ടുണ്ട്',
   // Malayalam (prefixes)
   ['സാധന', 'അക്കൗണ്ട', 'എൻട്രി', 'അവസാനത്ത', 'കഴിഞ്ഞ', 'പറയ', 'കാണിക്ക', 'വേണ'],
 );
@@ -291,7 +285,7 @@ const STOPWORDS = wordClass(
 const REDUCE = wordClass(
   'cut kaat kaato kaatna katna kato kat katt katauti katoti katwa kam ghata ghatao ghatana ghatado minus reduce deduct subtract off less ' +
   'clear clr hatao hata hatado hatana remove maaf maf ' +
-  'कट काट काटो काटना कटौती कटवा कम घटा घटाओ घटाना माइनस हटा हटाओ हटाना माफ क्लियर',
+  'कट काट काटो काटना कटौती कटवा कम घटा घटाओ घटाना माइनस हटा हटाओ हटाना माफ क्लियर കുറയ്ക്കൂ കുറക്കൂ കുറയ്ക്കുക',
 );
 
 // "set / change Ramesh's balance to 300": never part of a name.

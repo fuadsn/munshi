@@ -15,6 +15,10 @@ function normalizeText(input) {
   if (typeof input !== 'string') return '';
   let s = input.normalize('NFC').toLowerCase();
 
+  // Older Malayalam keyboards encode a chillu as consonant + virama + ZWJ.
+  const chillu = { ന: 'ൻ', ണ: 'ൺ', ര: 'ർ', ല: 'ൽ', ള: 'ൾ', ക: 'ൿ' };
+  s = s.replace(/([നണരലളക])്\u200d/g, (_, letter) => chillu[letter]);
+
   // Zero-width joiners / non-joiners and BOM.
   s = s.replace(/[​-‍﻿]/g, '');
   // Devanagari nukta: "हज़ार" and "हजार" should be the same word.

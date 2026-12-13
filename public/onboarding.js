@@ -152,7 +152,9 @@
       finish(done);
     }
 
-    move(document.querySelector('.topbar'), $('setupHeader'));
+    // The ledger moves the selector out of the old (hidden) top bar.
+    // Keep it reachable inside the modal on the first visit too.
+    move($('langSwitch'), $('setupHeader'));
     $('langSwitch').addEventListener('click', translate);
     $('setupLater').addEventListener('click', () => close(false));
     sheet.addEventListener('cancel', event => { event.preventDefault(); close(false); });
