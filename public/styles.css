@@ -350,10 +350,58 @@ button { cursor: pointer; touch-action: manipulation; }
 /* ---------- your shop (name and UPI ID) ---------- */
 
 .shop-settings { margin-top: 22px; }
-.typing .shop-form { display: grid; gap: 6px; }
+.typing .shop-form, .typing.shop-form { display: grid; gap: 6px; }
 .shop-form label { font-weight: 700; color: var(--muted); font-size: 0.95rem; margin-top: 6px; }
 .shop-hint { color: var(--muted); font-size: 0.95rem; }
 .shop-hint:empty { display: none; }
 .mc-upi { color: var(--paid); font-weight: 700; font-size: 0.95rem; text-align: center; }
 /* The reminder text carries a long pay link. */
 .mc[data-state="remind"] .mc-question { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* UPI entry is shared with the reminder card. */
+.shop, .upi-summary, .shop-hint { overflow-wrap: anywhere; }
+.upi-summary { display: flex; align-items: center; gap: 10px; justify-content: space-between; color: var(--paid); font-weight: 700; }
+.upi-summary .link { flex: none; min-width: 48px; color: var(--brand); background: transparent; padding: 0; font-weight: 700; }
+.upi-field { display: flex; position: relative; min-width: 0; }
+.upi-field input { width: 100%; padding-right: 34px; }
+.upi-field input::placeholder { color: var(--muted); opacity: 1; }
+.upi-field input[aria-invalid] { border-color: var(--credit); }
+.upi-tick { position: absolute; right: 10px; align-self: center; font-weight: 800; color: var(--paid); pointer-events: none; }
+.upi-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.upi-options:empty { display: none; }
+.upi-options button { min-height: 48px; padding: 0 10px; background: var(--brand-soft); color: var(--brand); font-size: 1rem; }
+
+.mc-pay-url { display: block; font-size: 0.95rem; font-weight: 500; color: var(--muted); }
+#reminderSetup { border-top: 1px solid var(--line); margin-top: 4px; }
+#reminderSetup .upi-summary { font-size: 0.95rem; }
+.upi-prompt, .upi-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.upi-prompt label { color: var(--ink); margin: 0; font-size: 1.05rem; }
+.upi-prompt .link { min-height: 48px; min-width: 48px; color: var(--muted); background: none; padding: 0; font-size: 0.95rem; }
+.upi-row .upi-field { flex: 1; }
+.upi-row input { padding-left: 9px; font-size: 1rem; }
+.upi-row button { padding: 0 14px; }
+@media (max-width: 359px) {
+  .upi-row { flex-direction: column; align-items: stretch; }
+}
+
+.upi-actions { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 6px; }
+.upi-actions button { padding: 6px; font-size: 1rem; line-height: 1.35; text-wrap: balance; }
+.upi-actions .upi-scan { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.upi-scan svg { flex: none; }
+.upi-actions .upi-photo { color: var(--brand); background: var(--brand-soft); }
+#upiScanner {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; color: white; background: black;
+}
+#upiScanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-guide {
+  position: relative; height: 100%; display: grid; justify-items: center; align-content: space-evenly;
+  padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom); overflow: hidden;
+}
+.scan-frame {
+  width: min(78vw, 54vh, 420px); aspect-ratio: 1; border: 3px solid white;
+  border-radius: 20px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+}
+.scan-guide h2, .scan-guide button { position: relative; z-index: 1; }
+.scan-guide h2 { font-size: 1.25rem; text-align: center; }
+.scan-guide button { min-width: 150px; background: var(--card); color: var(--ink); }

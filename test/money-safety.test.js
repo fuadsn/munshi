@@ -24,6 +24,8 @@ test('future money and existing debts answer with the balance, even alongside en
     'Imran se 300 lene hain', 'इमरान से 300 लेने हैं', 'इमरान को 300 उधार देना है',
     'Imran ne pehle diya tha aur kal 300 dega', 'Imran said he had paid and will pay 300',
     'Imran ne bol diya 300 kal dega', 'Imran will have paid 300', 'sorry Imran ko 300 udhaar kal dega',
+    'Imran ne 300 ke liye bol diya kal dega', 'Imran ne 300 kal dene ka vaada kar diya',
+    'Ramesh took 300 and Imran ko kal dega', 'Imran ne 300 ka samaan liya aur kal 200 dega',
   ]) {
     const result = handleUtterance({ text, lang: 'en' }, ledger);
     assert.equal(result.action, 'balance', text);
@@ -42,6 +44,10 @@ test('a completed transaction keeps its own direction when repayment is in the f
     ['इमरान 300 का सामान ले गया कल चुकाएगा', 'credit'],
     ['इमरान को 300 उधार दे दिया है, कल देगा', 'credit'],
     ['Imran took 300 on credit and will pay tomorrow', 'credit'],
+    ['Imran took goods worth 300 on credit and will pay tomorrow', 'credit'],
+    ['Imran bought rice on credit for 300 and will pay later', 'credit'],
+    ['I have given Imran 300 on credit and he will pay tomorrow', 'credit'],
+    ['Imran ko udhaar diya 300 woh kal dega', 'credit'],
     ['Imran has borrowed 300 and is going to pay later', 'credit'],
     ['Imran paid 300 and will pay the rest later', 'payment'],
     ['Imran ne 300 jama kiye, baaki kal dega', 'payment'],

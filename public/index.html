@@ -93,17 +93,71 @@
 
       <details class="typing shop-settings" id="shopSettings">
         <summary data-i18n="shopSettings"></summary>
+        <div id="shopSummary" class="upi-summary" hidden>
+          <span id="shopPayee" role="status"></span>
+          <button id="changeShop" class="link" type="button" data-i18n="change"></button>
+        </div>
         <form id="shopForm" class="shop-form" autocomplete="off" novalidate>
           <label for="shopNameInput" data-i18n="shopNameLabel"></label>
           <input type="text" id="shopNameInput" maxlength="60">
           <label for="upiInput" data-i18n="upiLabel"></label>
-          <input type="text" id="upiInput" maxlength="320" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ramesh.kirana@okaxis">
+          <div class="upi-field">
+            <input type="text" id="upiInput" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="jaise ramesh@ybl" aria-describedby="shopHint">
+            <span class="upi-tick" hidden>✓</span>
+          </div>
+          <div class="upi-options"></div>
           <p class="shop-hint" id="shopHint" role="status"></p>
           <button type="submit" data-i18n="save"></button>
         </form>
+        <p class="shop-hint" id="shopSaved" role="status"></p>
       </details>
     </section>
   </main>
+
+  <template id="upiTools">
+    <div class="upi-actions" hidden>
+      <button type="button" class="upi-scan">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <path d="M2 8V2h6m8 0h6v6m0 8v6h-6M8 22H2v-6M6 6h4v4H6zm8 0h4v4h-4zM6 14h4v4H6zm8-1v3h4v3m-5-1h2"/>
+        </svg>
+        <span data-i18n="scanUpi"></span>
+      </button>
+      <button type="button" class="upi-photo" data-i18n="choosePhoto"></button>
+      <input type="file" accept="image/*" capture="environment" hidden>
+    </div>
+    <p class="shop-hint" data-i18n="typeUpi" hidden></p>
+  </template>
+  <dialog id="upiScanner" aria-labelledby="scanTitle">
+    <video muted playsinline></video>
+    <div class="scan-guide">
+      <h2 id="scanTitle" data-i18n="scanUpi"></h2>
+      <div class="scan-frame"></div>
+      <button type="button" class="ghost" data-i18n="cancelScan" autofocus></button>
+    </div>
+  </dialog>
+
+  <!-- Moved into the active reminder by the card renderer. -->
+  <div id="reminderSetup" hidden>
+    <form class="typing shop-form" autocomplete="off" novalidate>
+      <div class="upi-prompt">
+        <label for="reminderUpi" data-i18n="addPayLink"></label>
+        <button type="button" class="link" id="skipUpi" data-i18n="notNow"></button>
+      </div>
+      <div class="upi-row">
+        <div class="upi-field">
+          <input type="text" id="reminderUpi" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="jaise ramesh@ybl" aria-describedby="reminderHint">
+          <span class="upi-tick" hidden>✓</span>
+        </div>
+        <button type="submit" data-i18n="save"></button>
+      </div>
+      <div class="upi-options"></div>
+      <p class="shop-hint" id="reminderHint" role="status"></p>
+    </form>
+    <div class="upi-summary" hidden>
+      <span role="status"></span>
+      <button type="button" class="link" data-i18n="change"></button>
+    </div>
+  </div>
 
   <footer class="foot">
     <p><span id="footNote"></span> <span id="storageNote" data-i18n="storageNote" hidden></span></p>
@@ -116,6 +170,9 @@
   <script src="/card.js" defer></script>
   <script src="/ear-vosk.js" defer></script>
   <script src="/handsfree.js" defer></script>
+  <script src="/upi.js" defer></script>
+  <script src="/upi-scanner.js" defer></script>
+  <script src="/upi-setup.js" defer></script>
   <script src="/app.js" defer></script>
   <script>
     // Offline shell only; the app works the same if this fails.

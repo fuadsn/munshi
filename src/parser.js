@@ -202,7 +202,8 @@ function moneyStillToCome(tokens) {
   const has = (cls) => tokens.some((t) => L.matches(cls, t));
   for (const [at, t] of tokens.entries()) {
     if (L.matches(L.HINDI_WILL_RECEIVE, t)) return { at, direction: 'receive', future: true };
-    if (L.matches(L.HINDI_WILL_GIVE, t) || (L.matches(L.GIVE, t) && L.matches(L.WILL_GO, tokens[at + 1]))) {
+    if (L.matches(L.PROMISE, t) || L.matches(L.HINDI_WILL_GIVE, t) ||
+        (L.matches(L.GIVE, t) && L.matches(L.WILL_GO, tokens[at + 1]))) {
       return { at, direction: 'give', future: true };
     }
     // "likh dena" is a request; "dene hain" is an obligation.
@@ -229,22 +230,32 @@ function moneyStillToCome(tokens) {
 // "took 300 and will pay" / "300 liya kal jama karega": only the words
 // through the completed transaction decide which way that money moved.
 // "paid yesterday and will pay 300" has no completed verb for this amount.
-function completedThrough(tokens, amount, at) {
+function completedThrough(tokens, amount, found, at) {
   if (!amount || amount.end >= at || amount.groups !== 1) return -1;
+  // A name picked from the later clause cannot own the earlier transaction.
+  const through = end => found && found.end > end ? -1 : end;
   for (let i = amount.end + 1; i < at; i++) {
     const t = tokens[i], prev = tokens[i - 1];
     if (L.matches(L.AND, t) || ['but', 'lekin', 'लेकिन'].includes(t)) break;
     // "bol diya" (said) and "bata diya" (told) do not move money.
     if (['bol', 'keh', 'kah', 'bata', 'बोल', 'कह', 'बता'].includes(prev)) continue;
+    if (['ke', 'के'].includes(prev) && ['liye', 'लिए', 'लिये'].includes(t)) continue; // "for"
     if (L.matches(L.TOOK_ALREADY, t) || L.matches(L.PAID_ALREADY, t) ||
         (L.matches(L.WENT, t) && (L.matches(L.TAKE, prev) || L.matches(L.GIVE, prev))) ||
-        (L.matches(L.DONE_WORD, t) && L.matches(L.PAY_STRONG, prev))) return i;
+        (L.matches(L.DONE_WORD, t) && L.matches(L.PAY_STRONG, prev))) return through(i);
   }
-  // English puts the completed verb before its object, e.g. "paid me ₹100".
+  // A verb before the amount needs a direct link to it: "paid me ₹100",
+  // "gave Imran 300", "took goods worth 300", "udhaar diya 300".
   for (let i = amount.start - 1; i >= 0; i--) {
-    const t = tokens[i];
-    if (L.matches(L.CURRENCY, t) || ['me', 'us', 'back', 'for', 'worth', 'of', 'on', 'credit'].includes(t)) continue;
-    if (L.matches(L.ENGLISH_DONE, t)) return amount.end;
+    const t = tokens[i], prev = tokens[i - 1];
+    if (L.matches(L.CURRENCY, t) || L.matches(L.GOODS, t) ||
+        ['me', 'us', 'back', 'for', 'worth', 'of', 'on', 'credit'].includes(t)) continue;
+    if (L.matches(L.ENGLISH_DONE, t)) return through(amount.end);
+    if (found && i === found.end && ['gave', 'given'].includes(tokens[found.start - 1])) return through(amount.end);
+    if ((L.matches(L.PAID_ALREADY, t) || L.matches(L.TOOK_ALREADY, t)) && isEntryWord(prev)) return through(amount.end);
+    // "bought rice on credit for 300": the product may be an unknown word.
+    if (['bought', 'purchased', 'took'].includes(prev) && ['on', 'worth', 'for'].includes(tokens[i + 1]) &&
+        !isKeyword(t)) return through(amount.end);
     break;
   }
   return -1;
@@ -343,7 +354,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   // Money that is still to come ("has to give", "will pay", "देने हैं") is a
   // debt. It must never be written down as money received.
   const timing = moneyStillToCome(tokens);
-  const through = timing ? completedThrough(tokens, amount, timing.at) : -1;
+  const through = timing ? completedThrough(tokens, amount, found, timing.at) : -1;
   const entryWords = through < 0 ? tokens : tokens.slice(0, through + 1);
   const hasEntry = (cls) => entryWords.some(t => L.matches(cls, t));
   const later = timing && through < 0 ? timing.direction : null;

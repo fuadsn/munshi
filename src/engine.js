@@ -45,6 +45,19 @@ function payLink(input, shop, balance) {
   return `${base}/pay?pa=${q(vpa)}&pn=${q(shop)}&am=${q(Number(balance).toFixed(2))}`;
 }
 
+// Reuse the resolved customer and balance when a shop adds or changes UPI
+// on an open card. No ledger access or replay of the original command.
+function buildReminder({ name, balance }, input) {
+  const { lang } = input;
+  const typedShop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60) : '';
+  const shop = typedShop === PLACEHOLDER_SHOP ? '' : typedShop;
+  const payUrl = payLink(input, shop, balance);
+  const text = reminderText(lang, { name: nameForReply(name, lang), balance, shop, payUrl });
+  const reminder = { name, balance, text, url: `https://wa.me/?text=${encodeURIComponent(text)}` };
+  if (payUrl) reminder.payUrl = payUrl;
+  return reminder;
+}
+
 function cleanPending(pending) {
   if (!pending || typeof pending !== 'object') return null;
   const out = {};
@@ -373,12 +386,7 @@ function handleUtterance(input, ledger) {
     if (!account) return nearMiss ? askWhichAccount(intent) : notFound();
     const balance = ledger.balanceOf(account.name);
     if (balance <= 0) return done('balance', 'remindNothing', { name: account.name, balance }, { heard, focus: account.name });
-    const typedShop = typeof input.shopName === 'string' ? input.shopName.trim().slice(0, 60) : '';
-    const shop = typedShop === PLACEHOLDER_SHOP ? '' : typedShop;
-    const payUrl = payLink(input, shop, balance);
-    const text = reminderText(lang, { name: nameForReply(account.name, lang), balance, shop, payUrl });
-    const reminder = { name: account.name, balance, text, url: `https://wa.me/?text=${encodeURIComponent(text)}` };
-    if (payUrl) reminder.payUrl = payUrl;
+    const reminder = buildReminder({ name: account.name, balance }, { ...input, lang });
     return done('remind', 'remind', { name: account.name, balance }, { heard, focus: account.name, reminder });
   }
 
@@ -498,4 +506,4 @@ function handleUtterance(input, ledger) {
   return done('unknown', 'unknown', {}, { heard });
 }
 
-module.exports = { handleUtterance, mergeWithPending, cleanPending };
+module.exports = { buildReminder, handleUtterance, mergeWithPending, cleanPending };

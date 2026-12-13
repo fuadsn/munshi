@@ -94,6 +94,12 @@
 
     const question = state === 'asking' || state === 'answer' || state === 'remind' ? model.question : state === 'error' ? (model.question || w.errorText) : '';
     set(parts.question, question);
+    const payUrl = state === 'remind' && model.reminder?.payUrl;
+    if (payUrl && question?.endsWith(payUrl)) {
+      const link = el('span', 'mc-pay-url');
+      link.textContent = payUrl;
+      parts.question.replaceChildren(question.slice(0, -payUrl.length), link);
+    }
     set(parts.why, Array.isArray(model.why) ? model.why.slice(0, 3).join(' · ') : '');
 
     // The grace window starts again on entering provisional or when a
@@ -114,6 +120,9 @@
     if (url && url.startsWith('https://wa.me/')) parts.send.href = url; else parts.send.removeAttribute('href');
     set(parts.send, parts.send.hasAttribute('href') ? w.send : '');
     set(parts.upi, parts.send.hasAttribute('href') && model.reminder.payUrl ? w.upi : '');
+    if (model.setup) parts.why.before(model.setup);
+    else if (parts.setup) parts.setup.remove();
+    parts.setup = model.setup;
     if (before !== state) {
       container.classList.remove('mc-enter');
       void container.offsetWidth;

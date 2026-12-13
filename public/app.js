@@ -55,7 +55,7 @@
 
   // "Your shop": name and UPI ID, under their own key so "Start fresh" keeps them.
   const SHOP_KEY = 'munshi.shop';
-  const UPI_ID = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
+  const { UPI_ID } = window.MunshiUpi;
   let shop = {};
   try { shop = JSON.parse(localStorage.getItem(SHOP_KEY) || '{}') || {}; } catch (_) { shop = {}; }
   let serverShopName = '';
@@ -73,7 +73,7 @@
     typeInput: $('typeInput'), speakToggle: $('speakToggle'), total: $('totalAmount'), totalSub: $('totalSub'),
     undo: $('undoButton'), demoNote: $('demoNote'), customers: $('customers'), recent: $('recent'),
     reset: $('resetButton'), storageNote: $('storageNote'), footNote: $('footNote'),
-    shopForm: $('shopForm'), shopNameInput: $('shopNameInput'), upiInput: $('upiInput'), shopHint: $('shopHint'),
+    shopForm: $('shopForm'), shopSummary: $('shopSummary'), shopSaved: $('shopSaved'),
   };
 
   const t = (key, ...args) => {
@@ -413,7 +413,12 @@
     }
     // "Ramesh ko yaad dilao": the message and a WhatsApp link to tap. Nothing was written: no tick, no grace window.
     const r = result.reminder;
-    if (r) { showCard({ ...base, state: 'remind', question: r.text, name: r.name, amount: r.balance, type: null, reminder: r }); return; }
+    if (r) {
+      activeReminder = { ...base, state: 'remind', name: r.name, amount: r.balance, reminder: r };
+      resetInline({});
+      showReminder();
+      return;
+    }
     const customer = result.action === 'balance' && state.ledger
       && state.ledger.customers.find((c) => c.name === result.focus);
     // An answer, not an entry: never 'final', whose card carries an undo button.
@@ -1442,25 +1447,80 @@
   });
 
   // "Your shop": a name set here wins over the server's.
-  function showShop() {
-    el.shopName.textContent = shop.name || serverShopName;
-    el.shopNameInput.value = shop.name || '';
-    el.upiInput.value = shop.upi || '';
-  }
-  el.shopForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const name = el.shopNameInput.value.trim().slice(0, 60);
-    const upi = el.upiInput.value.trim();
-    if (upi && !UPI_ID.test(upi)) {
-      el.shopHint.textContent = t('upiInvalid');
-      el.upiInput.focus();
-      return;
-    }
-    shop = { name, upi };
-    try { localStorage.setItem(SHOP_KEY, JSON.stringify(shop)); } catch (_) { /* private mode: kept in memory */ }
-    showShop();
-    el.shopHint.textContent = t('shopSaved');
+  const SKIP_UPI = 'munshi.skipUpi';
+  let skipped = false;
+  try { skipped = sessionStorage.getItem(SKIP_UPI) === '1'; } catch (_) { /* private mode */ }
+  const setup = $('reminderSetup');
+  const inlineForm = setup.querySelector('form');
+  const summary = setup.querySelector('.upi-summary');
+  let activeReminder = null;
+  let editingReminder = null;
+  const resetInline = window.MunshiUpi.bind(inlineForm, {
+    t, save: ({ name, upi }) => saveShop({ name: name || shop.name || '', upi }),
   });
+  $('skipUpi').addEventListener('click', () => {
+    skipped = true;
+    try { sessionStorage.setItem(SKIP_UPI, '1'); } catch (_) { /* private mode */ }
+    setup.hidden = true;
+  });
+  summary.querySelector('button').addEventListener('click', editShop);
+
+  function showReminder(saved = false) {
+    const ready = UPI_ID.test(shop.upi);
+    setup.hidden = !ready && skipped;
+    inlineForm.hidden = ready;
+    summary.hidden = !ready;
+    summary.querySelector('span').textContent = saved ? t('shopSaved', payeeLabel()) : payeeLabel();
+    // clearCard can detach the controls while the owner switches languages.
+    setup.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.dataset.i18n); });
+    const original = activeReminder.reminder;
+    const reminder = core()?.buildReminder ? core().buildReminder(original, {
+      lang: state.lang, shopName: serverShopName, ...shopInput(),
+    }) : original;
+    showCard({ ...activeReminder, question: reminder.text, reminder, setup });
+  }
+
+  const payeeLabel = () => [shop.name, shop.upi].filter(Boolean).join(' · ');
+  const resetShop = window.MunshiUpi.bind(el.shopForm, { t, save: saveShop });
+
+  function showShop(saved = false) {
+    el.shopName.textContent = shop.name || serverShopName;
+    resetShop(shop);
+    const ready = UPI_ID.test(shop.upi);
+    el.shopForm.hidden = ready;
+    el.shopSummary.hidden = !ready;
+    $('shopPayee').textContent = saved ? t('shopSaved', payeeLabel()) : payeeLabel();
+    el.shopSaved.textContent = saved && !ready ? t('shopSaved') : '';
+  }
+
+  function saveShop(details) {
+    shop = details;
+    try { localStorage.setItem(SHOP_KEY, JSON.stringify(shop)); } catch (_) { /* private mode: kept in memory */ }
+    showShop(true);
+    if (cardBox()?.dataset.state === 'remind') {
+      resetInline({});
+      showReminder(Boolean(shop.upi));
+      if (editingReminder === activeReminder) cardBox().scrollIntoView({ block: 'start' });
+    }
+    editingReminder = null;
+  }
+
+  function editShop(event) {
+    editingReminder = summary.contains(event.currentTarget) ? activeReminder : null;
+    $('shopSettings').open = true;
+    el.shopSummary.hidden = true;
+    el.shopSaved.textContent = '';
+    el.shopForm.hidden = false;
+    $('upiInput').focus();
+    $('upiInput').select();
+  }
+  $('changeShop').addEventListener('click', editShop);
+  el.langSwitch.addEventListener('click', () => {
+    $('shopPayee').textContent = payeeLabel();
+    el.shopSaved.textContent = '';
+    if (cardBox()?.dataset.state === 'remind') showReminder();
+  });
+
   async function undoLast() {
     try {
       let result = null;
