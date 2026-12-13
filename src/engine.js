@@ -94,6 +94,11 @@ function cleanPending(pending) {
   }
   // The one unknown word in "Ramesh ko 200 karza", learned from the answer.
   if (out.ask === 'type' && text(pending.word)) out.word = text(pending.word).slice(0, 40);
+  // A whole-balance change waiting for a yes: the figure asked for and the balance it was asked against.
+  if (out.ask === 'entry' && Number.isFinite(pending.setTo) && pending.setTo >= 0 && Number.isFinite(pending.from)) {
+    out.setTo = pending.setTo;
+    out.from = pending.from;
+  }
   return Object.keys(out).length ? out : null;
 }
 
@@ -268,6 +273,14 @@ function handleUtterance(input, ledger) {
     learned,
   });
 
+  // "Ramesh ka baaki 700 se 300 kar dun?": the difference, as one entry, after a yes.
+  const askSet = (name, from, to) => {
+    const diff = Math.round((to - from) * 100) / 100;
+    if (!diff) return done('balance', 'setSame', { name, balance: from }, { heard: candidates[0], focus: name });
+    const entry = { name, amount: Math.abs(diff), intent: diff < 0 ? INTENTS.PAYMENT : INTENTS.CREDIT };
+    return done('ask', 'confirmSet', { ...entry, from, to }, { heard: candidates[0], focus: name, pending: { ask: 'entry', ...entry, setTo: to, from } });
+  };
+
   if (!candidates.length) return done('unknown', 'unknown');
 
   const understood = understand(candidates, pending);
@@ -290,7 +303,7 @@ function handleUtterance(input, ledger) {
 
   // "Ramesh ka udhaar 300 kar do": the balance becomes 300. The difference is written as
   // one entry (so "galat" undoes it), only after a yes.
-  if (frame.setTo && frame.name) {
+  if (frame.setTo != null && frame.name) {
     const account = ledger.resolve(frame.name);
     if (!account) {
       const entry = { name: frame.name, amount: frame.setTo, intent: INTENTS.OPENING, newAccount: true };
@@ -299,8 +312,25 @@ function handleUtterance(input, ledger) {
     const from = ledger.balanceOf(account.name);
     const diff = Math.round((frame.setTo - from) * 100) / 100;
     if (!diff) return done('balance', 'setSame', { name: account.name, balance: from }, { heard, focus: account.name });
-    const entry = { name: account.name, amount: Math.abs(diff), intent: diff < 0 ? INTENTS.PAYMENT : INTENTS.CREDIT };
-    return done('ask', 'confirmSet', { ...entry, from, to: frame.setTo }, { heard, focus: account.name, pending: { ask: 'entry', ...entry } });
+    return askSet(account.name, from, frame.setTo);
+  }
+
+  // A yes to "Ramesh ka baaki 700 se 300 kar dun?" writes the difference, checked again against the
+  // book at that moment. A number in answer ("nahi, 900") is a new figure: asked afresh, never written blind.
+  if (pending && pending.ask === 'entry' && pending.setTo != null && !(frame.intent && (frame.name || frame.amount)) && !frame.summary) {
+    const account = ledger.resolve(pending.name);
+    const from = account ? ledger.balanceOf(account.name) : 0;
+    if (frame.amount != null && !frame.name) return askSet(pending.name, from, frame.amount);
+    if (frame.no) return done('cancelled', 'cancelled', {}, { heard });
+    if (frame.yes && frame.affirmed && account) {
+      if (from !== pending.from) return askSet(account.name, from, pending.setTo); // the book changed meanwhile
+      frame = { intent: pending.intent, name: account.name, amount: pending.amount, checked: true, tokens: [], conflicts: [] };
+    } else {
+      const tries = pending.tries || 0;
+      if (tries >= 2) return done('cancelled', 'cancelled', {}, { heard });
+      return done('ask', 'confirmSet', { name: pending.name, from: pending.from, to: pending.setTo, amount: pending.amount, intent: pending.intent },
+        { heard, pending: { ...pending, tries: tries + 1 } });
+    }
   }
 
   const readBack = (entry) => {
@@ -378,9 +408,11 @@ function handleUtterance(input, ledger) {
   if (pending && pending.ask === 'entry') {
     const answer = answerToCheck(frame, pending);
     if (!answer) {
+      // Asked twice already with no clear yes or no: write nothing and let the question go.
+      if ((pending.tries || 0) >= 2) return done('cancelled', 'cancelled', {}, { heard });
       const key = pending.intent === INTENTS.OPENING ? 'confirmOpening' :
         pending.uncertain ? 'confirmHearing' : pending.newAccount ? 'confirmNew' : 'confirmEntry';
-      return done('ask', key, pending, { heard, pending });
+      return done('ask', key, pending, { heard, pending: { ...pending, tries: (pending.tries || 0) + 1 } });
     }
     if (answer.cancelled) return done('cancelled', 'cancelled', {}, { heard });
     uncertain ||= answer.uncertain === true;
@@ -396,6 +428,12 @@ function handleUtterance(input, ledger) {
   if (intent === INTENTS.UNDO) {
     // A distant or misheard "galat" must not silently delete real money.
     if (uncertain) return done('unknown', 'unknown', {}, { heard });
+    // "Ramesh wala galat": only if the last entry is Ramesh's. Never someone else's.
+    const last = ledger.entries[ledger.entries.length - 1];
+    if (name && last) {
+      const named = ledger.resolve(name);
+      if (!named || named.key !== last.key) return done('nothing_to_undo', 'nothingToUndo', {}, { heard });
+    }
     const undone = ledger.undoLast();
     if (!undone) return done('nothing_to_undo', 'nothingToUndo', {}, { heard });
     // "galat" / "wrong": the entry just written was a mistake.

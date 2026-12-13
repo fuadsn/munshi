@@ -31,7 +31,7 @@ const KEYWORD_CLASSES = [
   L.CREDIT_STRONG, L.GIVE, L.TAKE, L.CREDIT_WEAK, L.HELP, L.FULL, L.SETTLE, L.YES, L.NO, L.NEW_ACCOUNT,
   L.NEGATION, L.QUESTION_START, L.REQUEST_START, L.LATER_WORD, L.LATER_BEFORE_TO, L.HINDI_TO_GIVE, L.HINDI_TO_RECEIVE,
   L.HINDI_WILL_GIVE, L.HINDI_WILL_RECEIVE, L.RECEIVE, L.FIRST_PERSON, L.STOPWORDS, L.UNIT, L.WILL_GO, L.PROMISE, L.PER,
-  L.FUTURE_TIME, L.AND, L.GOODS, L.REDUCE,
+  L.FUTURE_TIME, L.AND, L.GOODS, L.REDUCE, L.SET_WORDS,
 ];
 
 // For `why`: the words that can decide each intent, strongest first.
@@ -600,23 +600,34 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const DO_IT = ['karo', 'kar', 'kardo', 'kariye', 'kijiye', 'kijie', 'karna', 'do', 'de', 'dena', 'dijiye', 'lo', 'lijiye', 'le',
     'करो', 'कर', 'करना', 'कीजिए', 'दो', 'दे', 'देना', 'दीजिए', 'लो', 'लीजिए', 'ले',
     'ho', 'hua', 'hue', 'kiya', 'kiye', 'diya', 'diye', 'हो', 'हुआ', 'हुए', 'किया', 'किए', 'दिया', 'दिए'];
+  // "300 na karna", "50 na kaatna", "ना लिखो": told not to.
+  const NA_VERBS = ['karna', 'karo', 'kar', 'karen', 'likhna', 'likho', 'likh', 'dena', 'do', 'de', 'kaatna', 'kaato', 'katna',
+    'करना', 'करो', 'कर', 'लिखना', 'लिखो', 'लिख', 'देना', 'दो', 'दे', 'काटना', 'काटो'];
+  const naDenied = tokens.some((t, i) => (t === 'na' || t === 'ना') && NA_VERBS.includes(tokens[i + 1] || ''));
   const FROM = ['se', 'से', 'from'];
   const GAVE = ['took', 'bought', 'purchased', 'diya', 'diye', 'दिया', 'दिए', 'liya', 'liye', 'लिया', 'लिए', 'gaya', 'गया'];
   const money = (t) => Boolean(t) && (isDigits(t) || isNumberWord(t) || L.matches(L.CURRENCY, t));
-  const reduceAt = tokens.findIndex((t, i) => L.matches(L.REDUCE, t) && (
-    i === 0 ||                                                         // "cut 100 from Ramesh", "reduce Ramesh by 100"
-    tokens.slice(0, i).some((w) => FROM.includes(w)) ||                // "udhaar se 100 cut karo", "khate se 100 kam"
-    (t === 'off' && money(tokens[i - 1])) ||                           // "take 100 off Ramesh"
-    ((t === 'minus' || t === 'माइनस') && (money(tokens[i + 1]) || money(tokens[i - 1]))) || // "Ramesh minus 100"
-    ((i === tokens.length - 1 || DO_IT.includes(tokens[i + 1])) &&     // "Ramesh ka 100 cut karo", "Ramesh 100 cut"
-      !tokens.some((w, k) => GAVE.includes(w) && (k < i || k > i + 2)))));  // ...but not "kapda kaat kar udhaar diya"
+  // "please", "zara", "ji" around the instruction change nothing.
+  const FILLER = ['please', 'plz', 'pls', 'zara', 'jara', 'ji', 'bhai', 'bhaiya', 'जी', 'ज़रा', 'जरा', 'भाई', 'भैया'];
+  const reduceAt = tokens.findIndex((t, i) => {
+    if (!L.matches(L.REDUCE, t)) return false;
+    const before = tokens.slice(0, i).filter((w) => !FILLER.includes(w));
+    const after = tokens.slice(i + 1).filter((w) => !FILLER.includes(w));
+    return before.length === 0 ||                                       // "cut 100 from Ramesh", "please remove 100 from Ramesh"
+      before.some((w) => FROM.includes(w)) ||                           // "udhaar se 100 cut karo", "khate se 100 kam"
+      (t === 'off' && money(tokens[i - 1])) ||                          // "take 100 off Ramesh"
+      ((t === 'minus' || t === 'माइनस') && (money(tokens[i + 1]) || money(tokens[i - 1]))) || // "Ramesh minus 100"
+      ((after.length === 0 || DO_IT.includes(after[0])) &&             // "Ramesh ka 100 cut karo", "100 hatao please"
+        !tokens.some((w, k) => GAVE.includes(w) && (k < i || k > i + 2))); // ...but not "kapda kaat kar udhaar diya"
+  });
   // Any denial beside a cut word ("90 kam na karna", "mat kaato", "don't take 70 off"): nothing is written.
   const NOT = ['na', 'ना', 'mat', 'मत', 'nahi', 'नहीं', 'not', 'dont', "don't", 'never'];
-  const reduceDenied = has(L.REDUCE) && tokens.some((t) => NOT.includes(t));
+  const reduceDenied = has(L.REDUCE) && (tokens.some((t) => NOT.includes(t)) || naDenied);
   let reduced = false;
   if (name && reduceDenied && (reduceAt !== -1 || tokens.some((t) => FROM.includes(t)))) {
     intent = null; full = false;
   } else if (name && reduceAt !== -1 && !(full && !amount) && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || !intent ||
+    intent === INTENTS.UNDO || // "Ramesh ka udhaar hatao": about Ramesh's udhaar, never "undo the last entry"
     (intent === INTENTS.BALANCE && amount))) {
     intent = INTENTS.PAYMENT; full = false; reduced = true;
   }
@@ -661,7 +672,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   const balanceTalk = balWordAt > 0 && (BAL_WORD.includes(tokens[balWordAt]) ||
     ['ka', 'ke', 'ki', 'का', 'के', 'की', nameLast].includes(tokens[balWordAt - 1]));
   if (name && amount && amount.value !== null && balanceTalk && !isQuestion && !asksBalance && intent !== INTENTS.REMIND &&
-      !tokens.some((t) => L.matches(L.FIRST_PERSON, t))) {
+      !reduced && !naDenied && !tokens.some((t) => L.matches(L.FIRST_PERSON, t))) {
     const digitAt = (i) => i >= 0 && i < tokens.length && isDigits(tokens[i]);
     // A figure said and taken back: "700 nahi", "not 700", "instead of 700".
     const NO = ['nahi', 'nahin', 'नहीं', 'not'];
@@ -679,13 +690,20 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     const setEn = tokens.some((t) => SET_EN.includes(t)) || tokens.some((t, i) => t === 'should' && tokens[i + 1] === 'be');
     // "Ramesh ka baaki/udhaar 300 kar do / karo / hai / rakho": the figure right after the balance word.
     const SET_HI = ['kar', 'karo', 'kardo', 'kijiye', 'kariye', 'hai', 'he', 'rakho', 'rakh', 'hona', 'set', 'कर', 'करो', 'कीजिए', 'है', 'रखो', 'होना'];
-    const after = tokens.slice(balWordAt + 1);
-    const figureNext = digitAt(balWordAt + 1) || (['ab', 'अब', 'to', 'is'].includes(after[0]) && digitAt(balWordAt + 2));
-    const figureEnd = figureNext ? (digitAt(balWordAt + 1) ? balWordAt + 1 : balWordAt + 2) : -1;
-    const setHi = figureEnd !== -1 && SET_HI.includes(tokens[figureEnd + 1] || '') &&
-      (BAL_WORD.includes(tokens[balWordAt]) || ['ka', 'ke', 'ki', 'का', 'के', 'की', 's'].includes(tokens[balWordAt - 1]));
+    // The figure right after the balance word ("udhaar 300", "udhaar teen sau rupaye", "baaki ab 300"),
+    // then a set verb.
+    const lead = ['ab', 'अब', 'to', 'is'].includes(tokens[balWordAt + 1]) ? 2 : 1;
+    const figureEnd = amount.start === balWordAt + lead ? amount.end : -1;
+    let k = figureEnd + 1;
+    while (figureEnd !== -1 && tokens[k] && L.matches(L.CURRENCY, tokens[k])) k++;
+    const setHi = figureEnd !== -1 && SET_HI.includes(tokens[k] || '');
+    // "from 700 to 300": the figure after "to".
+    const toAt = tokens.lastIndexOf('to');
+    const toAmount = setEn && toAt !== -1 ? amountIn(tokens.slice(toAt + 1)) : null;
     if (kept && kept.value !== null) setTo = kept.value;
-    else if (dropped === -1 && !has(L.NEGATION) && (setEn || setHi)) setTo = amount.value;
+    else if (dropped === -1 && !has(L.NEGATION) && (setEn || setHi)) {
+      setTo = toAmount && toAmount.value !== null ? toAmount.value : amount.value;
+    }
     if (setTo !== null) { intent = null; full = false; }
   }
 
@@ -740,7 +758,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     name,
     amount: value,
     full,
-    negated: has(L.NEGATION) || (reduceDenied && !intent),
+    negated: has(L.NEGATION) || naDenied || (reduceDenied && !intent),
     // The frame describes a debt. The engine only reads the account.
     promise: Boolean(later) && (!intent || intent === INTENTS.CREDIT),
     isQuestion,
@@ -757,6 +775,8 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     ...(owesStatement && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) ? { uncertain: true } : {}),
     ...(reduced && intent === INTENTS.PAYMENT ? { uncertain: true } : {}),
     ...(setTo !== null ? { setTo } : {}),
+    // Credit in a sentence that also says cut / kam / hatao / clear: read back, never written blind.
+    ...(intent === INTENTS.CREDIT && has(L.REDUCE) ? { uncertain: true } : {}),
     // Clearing a whole balance with no amount said ("Imran cleared", "udhaar chukta") always reads back first.
     ...(intent === INTENTS.PAYMENT && full && !amount ? { uncertain: true } : {}),
   };

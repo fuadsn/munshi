@@ -68,7 +68,7 @@ function shopSummary(ledger, kind, now = Date.now()) {
   const ranked = kind === 'overdue'
     ? owing.filter(a => since(a) <= now - 30 * DAY).sort((a, b) => since(a) - since(b))
     : owing.sort((a, b) => b.paise - a.paise);
-  const customers = ranked.slice(0, kind === 'all' ? 30 : 3).map(a => ({ name: a.name, balance: a.paise / 100 }));
+  const customers = ranked.slice(0, kind === 'all' || kind === 'overdue' ? 30 : 3).map(a => ({ name: a.name, balance: a.paise / 100 }));
   return { kind, customers };
 }
 

@@ -294,8 +294,12 @@ const REDUCE = wordClass(
   'कट काट काटो काटना कटौती कटवा कम घटा घटाओ घटाना माइनस हटा हटाओ हटाना माफ क्लियर',
 );
 
+// "set / change Ramesh's balance to 300": never part of a name.
+const SET_WORDS = wordClass('set change make update correct');
+
 module.exports = {
   REDUCE,
+  SET_WORDS,
   matches, CURRENCY, UNDO, TOTAL, QUESTION, BALANCE, OPENING, PAY_STRONG, CREDIT_STRONG,
   GIVE, GIVE_DONE, DONE_AFTER_STEM, TAKE, CREDIT_WEAK, HELP, FULL, SETTLE, YES, NO, NEW_ACCOUNT, STATE_AFTER_SETTLE,
   QUESTION_START, REQUEST_START, NEGATION,

@@ -704,7 +704,9 @@
     }
     const busy = synth.speaking || synth.pending;
     if (busy) synth.cancel();
-    const parts = text.length > 140 ? text.replace(/([.?!।])\s+/g, '$1\n').split('\n').filter(Boolean) : [text];
+    // Long replies a piece at a time: at sentence ends, then commas, then every 14 words.
+    const parts = text.length <= 140 ? [text] : text.replace(/([.?!।,])\s+/g, '$1\n').split('\n').filter(Boolean)
+      .flatMap((p) => { const w = p.split(' '); const out = []; for (let i = 0; i < w.length; i += 14) out.push(w.slice(i, i + 14).join(' ')); return out; });
     const lead = Math.max(busy ? 80 : 0, (bluetooth ? SPEAK_LEAD_BT_MS : SPEAK_LEAD_MS) - (now() - micOffAt));
     if (bluetooth && lead > 0) {
       try { if (window.MunshiCard && window.MunshiCard.chime) window.MunshiCard.chime('wake', lead + 300); } catch (_) { /* no sound is fine */ }
@@ -1188,6 +1190,7 @@
       if (key && key !== 'micNoSpeech') el.typing.open = true;
     };
     recognition.onend = () => {
+      micOffAt = now(); // before the answer is spoken below, so the reply waits for the mic to let go
       state.listening = false;
       state.recognition = null;
       if (!sentence.end(failed)) clearCard();
