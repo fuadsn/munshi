@@ -411,7 +411,7 @@ function parseMalayalam(tokens, text, opts) {
   const has = cls => tokens.some(t => L.matches(cls, t));
   const questionWord = t => L.matches(L.QUESTION, t) || /(?:ോ|ല്ലേ)$/.test(t);
   const isQuestion = /[?？]/.test(text) || tokens.some(questionWord) || has(L.QUESTION_START);
-  const denied = has(L.NEGATION) || tokens.some(t => /(?:ില്ല|യില്ല|രുത്|േണ്ട|ണ്ടല്ല)$/.test(t));
+  const denied = has(L.NEGATION) || tokens.some(t => /(?:ില്ല|യില്ല|രുത്|േണ്ട|ണ്ടല്ല|ക്കണ്ട|ണ്ട)$/.test(t));
   const amount = amountIn(tokens, opts);
   let found = findName(tokens, amount);
   // "അവളുടെ ക്ലിയർ ചെയ്യൂ": the customer just talked about. The engine fills in who, and reads it back.
@@ -458,7 +458,7 @@ function parseMalayalam(tokens, text, opts) {
   if (amount && (amount.groups !== 1 || amount.value === null || amount.value <= 0 ||
       tokens.some(t => /\.\d{3}/.test(t)))) return ask();
   const rest = tokens.filter((t, i) => {
-    if (i === found?.start || t === 'ഇന്ന്') return false;
+    if (i === found?.start || ['ഇന്ന്', 'ഇന്നലെ', 'ആ'].includes(t)) return false;
     if (!amount) return true;
     if (i >= amount.start && i <= amount.end) return false;
     return !((i === amount.end + 1 || i === amount.start - 1) && ['രൂപ', 'rupees', 'rs'].includes(t));
@@ -472,8 +472,9 @@ function parseMalayalam(tokens, text, opts) {
   }
   // "രമേശിന്റെ (കടം) ക്ലിയർ ചെയ്യൂ" clears all of it; "50 രൂപ ക്ലിയർ ചെയ്യൂ" clears 50. Read back either way.
   if (/^(?:(?:കടം|ബാക്കി|കണക്ക്|അക്കൗണ്ട്|പറ്റ്|(?:കടത്തിൽ|ബാക്കിയിൽ) ?നിന്ന്) )?(?:മുഴുവൻ |മുഴുവനും )?(?:(?:ക്ലിയർ|clear)(?: (?:ചെയ്യൂ|ചെയ്യ്|ചെയ്യുക|ചെയ്യണം|ചെയ്തേക്ക്|ചെയ്തോ|ആക്കൂ|ആക്ക്|ആക്കുക))?|തീർക്കൂ|തീർക്കുക|തീർത്തേക്ക്)$/.test(rest)) {
-    if (!name || role === 'recipient') return ask();
-    return amount ? result(INTENTS.PAYMENT, { uncertain: true }) : result(INTENTS.PAYMENT, { full: true, uncertain: true });
+    if (role === 'recipient') return ask();
+    const who = name ? {} : { name: LAST_CUSTOMER }; // "50 രൂപ ക്ലിയർ ചെയ്യൂ": the customer just talked about
+    return amount ? result(INTENTS.PAYMENT, { uncertain: true, ...who }) : result(INTENTS.PAYMENT, { full: true, uncertain: true, ...who });
   }
   if (/^(?:(?:കടത്തിൽ|ബാക്കിയിൽ) ?നിന്ന് )?(?:കുറയ്ക്കൂ|കുറക്കൂ|കുറയ്ക്കുക)$/.test(rest)) {
     return result(INTENTS.PAYMENT, { uncertain: true });
@@ -511,7 +512,10 @@ function parseUtterance(text, opts = {}) {
     const own = parseSummary(heard) || parseMalayalam(heard, text, opts);
     if (!own.unclear) return own;
     // "രമേശ് paid 125 rupees": what the shared reader makes of it, only ever read back.
+    // Not for a promise ("നാളെ 100 pay ചെയ്യും"), a refusal, or a name the shared reader ran into goods ("രമേശിന് milk").
+    if (heard.some(t => /^(?:നാളെ|പിന്നെ|tomorrow)$|(?:ും|ണ്ട|ില്ല|രുത്)$/.test(t))) return own;
     const shared = parseUtterance(text, { ...opts, shared: true });
+    if (!shared.name || /\s/.test(shared.name)) return own;
     if (shared.name && shared.setTo != null) return shared; // "set രമേശിന്റെ balance to 350": asked before anything is written
     return shared.name && shared.amount && (shared.intent === INTENTS.CREDIT || shared.intent === INTENTS.PAYMENT) && !shared.negated
       ? { ...shared, uncertain: true } : own;
@@ -825,9 +829,11 @@ function parseTokens(tokens, opts, endsAsQuestion) {
       'rakhna', 'hona', 'set', 'कर', 'करो', 'करदो', 'करना', 'करें', 'कीजिए', 'करिए', 'है', 'रखो', 'रख', 'होना'];
     let k = (fromTo ? amount.end + 2 + fromTo.end : amount.end) + 1;
     while (tokens[k] && L.matches(L.CURRENCY, tokens[k])) k++;
-    const saysSet = possHi || (possEn && (SET_HI.includes(tokens[k] || '') || tokens[balWordAt + 1] === 'is'));
+    const saysSet = possHi || (possEn && (SET_HI.includes(tokens[k] || '') || tokens[balWordAt + 1] === 'is' || tokens[balWordAt] === 'owes'));
     const setHi = afterBalance && saysSet && !adds && (!intent || intent === INTENTS.CREDIT || intent === INTENTS.BALANCE);
-    creditAfterBalance = afterBalance && possHi && adds;
+    // "udhaar 200 badha do / jodo / add": plainly more udhaar. Only the looser ones ("aur", "diya") are read back.
+    const STRONG_ADD = /^(badh|jod|chadh|add|plus|बढ़|बढ|जोड़|जोड|चढ़|चढ)/;
+    creditAfterBalance = afterBalance && possHi && adds && !tokens.some((t) => STRONG_ADD.test(t));
     // "from 700 to 300": the figure after "to".
     const toAt = tokens.lastIndexOf('to');
     const toAmount = setEn && toAt !== -1 ? amountIn(tokens.slice(toAt + 1)) : null;
@@ -915,7 +921,10 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     // Credit in a sentence that also says cut / kam / hatao / clear: read back, never written blind.
     ...(intent === INTENTS.CREDIT && (has(L.REDUCE) || creditAfterBalance) ? { uncertain: true } : {}),
     // "payment due tomorrow" has not been paid yet: read back, never written blind.
-    ...(intent === INTENTS.PAYMENT && tokens.some((t) => ['due', 'tomorrow', 'pending'].includes(t)) ? { uncertain: true } : {}),
+    ...(intent === INTENTS.PAYMENT && tokens.some((t) => ['due', 'tomorrow', 'pending'].includes(t)) ? { intent: null, negated: true } : {}),
+    // "sau rupaye kam diye": paid short. Not a payment of 100: nothing written.
+    ...(tokens.some((t, i) => ['kam', 'कम', 'less'].includes(t) && ['diye', 'diya', 'दिए', 'दिया', 'di', 'दी', 'paid', 'gave'].includes(tokens[i + 1] || ''))
+      ? { intent: null, negated: true } : {}),
     // Clearing a whole balance with no amount said ("Imran cleared", "udhaar chukta") always reads back first.
     ...(intent === INTENTS.PAYMENT && full && !amount ? { uncertain: true } : {}),
   };

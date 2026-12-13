@@ -125,6 +125,7 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
 
 /* typing, and dictation from Wispr Flow, lands in the same line */
 .bahi #typing { margin: 0 auto; width: 100%; }
+.bahi #bTypeSlot { display: none; } /* voice only, on desktop too */
 .bahi #typing > summary { display: none; }
 .bahi #typeForm { display: block; }
 .bahi #typeForm button { display: none; }

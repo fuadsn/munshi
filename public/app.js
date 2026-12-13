@@ -25,7 +25,7 @@
    * Brave: record and send it to the server. `?speech=stream|server|browser` overrides.
    */
   const EAR_KEY = 'munshi.ear';
-  const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
+  const isDesktop = () => typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 900px)').matches;
 
   function chooseSpeech() {
     let want = null;
