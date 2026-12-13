@@ -33,7 +33,8 @@
   // the wake word hold a whole entry (handlers.entryIn) that stays put this
   // long, that entry is taken and the rest of the utterance is cut off.
   const COMMIT_AFTER_MS = 250;
-  const WAKE_ALONE_MS = 1200;
+  // "Munshi" heard: open the accurate ear almost at once (just long enough to see if more words came with it).
+  const WAKE_ALONE_MS = 150;
   // "on" is the owner's choice. A session only lives while Vosk owns the mic.
   // stop() on the offline ear flushes a final, possibly after the next start.
   let session = null;

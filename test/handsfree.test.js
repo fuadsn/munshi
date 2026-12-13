@@ -70,15 +70,13 @@ async function setup(t, { saved = false, cached = true, permission = 'granted', 
   };
 }
 
-test('wake alone uses one 1200 ms deadline across partial and final, then returns to waiting', async t => {
+test('wake alone opens the accurate ear within 150 ms, then returns to waiting', async t => {
   const h = await setup(t);
   h.change(true);
   await flush();
   const ear = h.sessions[0];
   ear.onPartial('मुँशी');
-  h.tick(900);
-  ear.onFinal('मुंशी जी।');
-  h.tick(299);
+  h.tick(149);
   assert.equal(h.mics.length, 0);
   h.tick(1);
   assert.deepEqual(h.chimes, ['open']);
