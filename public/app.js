@@ -24,9 +24,14 @@
    * recogniser, which hears the sentence as it is spoken. iOS, Safari, Firefox,
    * Brave: record and send it to the server. `?speech=stream|server|browser` overrides.
    */
+  const EAR_KEY = 'munshi.ear';
+  const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
+
   function chooseSpeech() {
     let want = null;
     try { want = new URLSearchParams(window.location.search).get('speech'); } catch (_) { /* old browser */ }
+    // The desktop's Chrome | Sarvam switch.
+    if (!want && isDesktop()) { try { want = localStorage.getItem(EAR_KEY); } catch (_) { /* private mode */ } }
     const ear = window.MunshiOfflineEar;
     if (ear && (want === 'offline' || (navigator.onLine === false && ear.status() === 'ready'))) return 'offline';
     const stream = window.MunshiStreamEar && window.MunshiStreamEar.status() === 'ready';
@@ -624,10 +629,11 @@
     // The owner may dismiss the question before the reply finishes.
     // A question, or a "sorry, say it again": the mic opens again by itself. Without an open
     // question that happens twice in a row at most, so a noisy shop never keeps it open for ever.
-    const sorry = !result.pending && ['ask', 'unknown', 'not_found'].includes(result.action) && sorryLeft > 0;
-    if (sorry) sorryLeft -= 1;
-    else if (!result.pending) sorryLeft = 2;
-    const followUp = (result.pending || sorry) && (source === 'voice' || source === 'handsfree') ? () => {
+    const again = result.pending ? result.pending.ask === 'again' : ['ask', 'unknown', 'not_found'].includes(result.action);
+    const sorry = again && sorryLeft > 0;
+    if (again) sorryLeft = Math.max(0, sorryLeft - 1);
+    else sorryLeft = 2; // a real question or a written entry
+    const followUp = ((result.pending && !again) || sorry) && (source === 'voice' || source === 'handsfree') ? () => {
       if (source === 'handsfree' && !handsFree.on) return;
       if ((state.pending || null) === (result.pending || null) && micAvailable()) useMic();
     } : null;
@@ -1964,7 +1970,31 @@
     else handsFree.pause();
   }
 
+  // Desktop: no wake word; a switch between Chrome's own recogniser and Sarvam's instead.
+  function initEarSwitch() {
+    const row = $('earRow');
+    const buttons = [...row.querySelectorAll('button')];
+    const streamOk = () => Boolean(window.MunshiStreamEar && window.MunshiStreamEar.status() === 'ready' && state.serverSpeech);
+    const show = () => {
+      buttons.forEach((b) => {
+        b.setAttribute('aria-pressed', String(state.speech === b.dataset.ear));
+        b.disabled = b.dataset.ear === 'stream' ? !streamOk() : !SpeechRecognition;
+      });
+    };
+    buttons.forEach((b) => b.addEventListener('click', () => {
+      if (b.disabled || state.speech === b.dataset.ear) return;
+      stopListening();
+      try { localStorage.setItem(EAR_KEY, b.dataset.ear); } catch (_) { /* private mode */ }
+      state.speech = b.dataset.ear;
+      warmStream();
+      show();
+    }));
+    row.hidden = false;
+    show();
+  }
+
   function initHandsFree() {
+    if (isDesktop()) { initEarSwitch(); return; }
     if (!handsFree || !ear || !window.Worker || !window.WebAssembly) return;
     const toggle = $('handsFreeToggle');
     const status = $('handsFreeStatus');

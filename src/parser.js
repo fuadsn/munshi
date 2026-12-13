@@ -716,7 +716,7 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     'ho', 'hua', 'hue', 'kiya', 'kiye', 'diya', 'diye', 'हो', 'हुआ', 'हुए', 'किया', 'किए', 'दिया', 'दिए'];
   // "300 na karna", "50 na kaatna", "ना लिखो": told not to.
   // "na kijiye", "न देना": any kar- / likh- / de- / kaat- verb after na.
-  const NA_VERB = /^(kar|kr|kij|kari|lik|de|di|do|kaat|kat|undo|chadh|chad|jod|jor|daal|dal|add|rakh|bhar|badh|करो|करना|कर|करें|कीज|करि|लिख|दे|दी|दो|काट|कट|चढ़|चढा|जोड़|जोड|डाल|रख|भर|बढ़)/;
+  const NA_VERB = /^(kar|kr|kij|kari|lik|de|di|do|kaat|kat|undo|chadh|chad|jod|jor|daal|dal|add|rakh|bhar|badh|करो|करना|कर|करें|कीज|करि|लिख|दे|दी|दो|काट|कट|चढ़|चढ|जोड़|जोड|डाल|रख|भर|बढ़|बढ)/;
   const naDenied = tokens.some((t, i) => (t === 'na' || t === 'ना' || t === 'न') && NA_VERB.test(tokens[i + 1] || ''));
   const FROM = ['se', 'से', 'from'];
   const GAVE = ['took', 'bought', 'purchased', 'diya', 'diye', 'दिया', 'दिए', 'liya', 'liye', 'लिया', 'लिए', 'gaya', 'गया'];
@@ -784,8 +784,14 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   // Only the customer's own balance: "Ramesh ka udhaar", "Ramesh's udhaar", "Ramesh ka baaki" -- never
   // "Ramesh ko ... udhaar" (an entry) or "I owe Suraj" (the shop's own debt).
   const nameLast = name ? name.toLowerCase().split(' ').pop() : '';
-  const balanceTalk = balWordAt > 0 && (BAL_WORD.includes(tokens[balWordAt]) ||
-    ['ka', 'ke', 'ki', 'का', 'के', 'की', nameLast].includes(tokens[balWordAt - 1]));
+  // "kul / total" in an entry is the bill's total ("Ramesh ko doodh kul 56 udhaar"), never the balance.
+  const TOTALISH = ['total', 'kul', 'कुल', 'टोटल'];
+  const ownBalance = balWordAt > 0 && !TOTALISH.includes(tokens[balWordAt]);
+  const possHi = ownBalance && ['ka', 'ke', 'ki', 'का', 'के', 'की'].includes(tokens[balWordAt - 1]); // "Ramesh ka udhaar"
+  const possEn = ownBalance && tokens[balWordAt - 1] === nameLast;                                  // "Ramesh's udhaar"
+  const SET_EN = ['set', 'change', 'make', 'update', 'correct', 'fix'];
+  const setEnSaid = tokens.some((t) => SET_EN.includes(t)) || tokens.some((t, i) => t === 'should' && tokens[i + 1] === 'be');
+  const balanceTalk = possHi || possEn || (ownBalance && setEnSaid);
   if (name && amount && amount.value !== null && balanceTalk && !isQuestion && !asksBalance && intent !== INTENTS.REMIND &&
       (!reduced || tokens[amount.start - 1] === 'to') && !naDenied && !tokens.some((t) => L.matches(L.FIRST_PERSON, t))) {
     const digitAt = (i) => i >= 0 && i < tokens.length && isDigits(tokens[i]);
@@ -801,21 +807,27 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     }
     const kept = dropped !== -1 ? amountIn(tokens.filter((_, i) => i !== dropped)) : null;
     // "set / change / make ... balance (to) 300", "balance should be 300".
-    const SET_EN = ['set', 'change', 'make', 'update', 'correct', 'fix'];
-    const setEn = tokens.some((t) => SET_EN.includes(t)) || tokens.some((t, i) => t === 'should' && tokens[i + 1] === 'be') ||
-      (reduced && tokens[amount.start - 1] === 'to');
+    const setEn = setEnSaid || (reduced && tokens[amount.start - 1] === 'to');
     // "Ramesh ka udhaar 300 (hi / bas / abhi) kar do / rakho / rakh dijiye", "Ramesh's udhaar is now 500":
     // a figure AFTER the customer's balance word is what the balance should be -- unless the sentence
     // also adds ("likho", "jodo", "aur", "diya"): then it is a credit, read back.
     const ADD = ['likho', 'likh', 'likhna', 'likhdo', 'jodo', 'jod', 'jodna', 'add', 'plus', 'aur', 'more', 'extra', 'zyada', 'jyada',
       'chadhao', 'chadha', 'chadhana', 'daalo', 'daal', 'badhao', 'badha', 'badhado', 'diya', 'diye', 'liya', 'liye',
-      'लिखो', 'लिख', 'लिखना', 'जोड़ो', 'जोड़', 'और', 'ज़्यादा', 'ज्यादा', 'चढ़ाओ', 'चढ़ा', 'डालो', 'डाल', 'बढ़ाओ', 'बढ़ा', 'दिया', 'दिए', 'लिया', 'लिए'];
+      'लिखो', 'लिख', 'लिखना', 'जोड़ो', 'जोड़', 'जोडो', 'जोड', 'और', 'ज़्यादा', 'ज्यादा', 'चढ़ाओ', 'चढ़ा', 'चढाओ', 'चढा', 'डालो', 'डाल',
+      'बढ़ाओ', 'बढ़ा', 'बढाओ', 'बढा', 'दिया', 'दिए', 'लिया', 'लिए'];
     const afterBalance = amount.start > balWordAt;
     const adds = tokens.some((t) => ADD.includes(t));
     // "udhaar 700 se 300 kar do": from one figure to the next.
     const fromTo = afterBalance && ['se', 'से'].includes(tokens[amount.end + 1]) ? amountIn(tokens.slice(amount.end + 2)) : null;
-    const setHi = afterBalance && !adds && (!intent || intent === INTENTS.CREDIT || intent === INTENTS.BALANCE);
-    creditAfterBalance = afterBalance && adds;
+    // "Ramesh's udhaar" reads the same as "Ramesh udhaar" once the 's is gone, so English needs
+    // a set verb after the figure ("300 kar do") or "is" ("Ramesh's udhaar is now 500").
+    const SET_HI = ['kar', 'karo', 'kardo', 'karna', 'karde', 'kr', 'krdo', 'karen', 'karein', 'kijiye', 'kariye', 'hai', 'he', 'rakho', 'rakh',
+      'rakhna', 'hona', 'set', 'कर', 'करो', 'करदो', 'करना', 'करें', 'कीजिए', 'करिए', 'है', 'रखो', 'रख', 'होना'];
+    let k = (fromTo ? amount.end + 2 + fromTo.end : amount.end) + 1;
+    while (tokens[k] && L.matches(L.CURRENCY, tokens[k])) k++;
+    const saysSet = possHi || (possEn && (SET_HI.includes(tokens[k] || '') || tokens[balWordAt + 1] === 'is'));
+    const setHi = afterBalance && saysSet && !adds && (!intent || intent === INTENTS.CREDIT || intent === INTENTS.BALANCE);
+    creditAfterBalance = afterBalance && possHi && adds;
     // "from 700 to 300": the figure after "to".
     const toAt = tokens.lastIndexOf('to');
     const toAmount = setEn && toAt !== -1 ? amountIn(tokens.slice(toAt + 1)) : null;
@@ -902,6 +914,8 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     ...(setTo !== null ? { setTo } : {}),
     // Credit in a sentence that also says cut / kam / hatao / clear: read back, never written blind.
     ...(intent === INTENTS.CREDIT && (has(L.REDUCE) || creditAfterBalance) ? { uncertain: true } : {}),
+    // "payment due tomorrow" has not been paid yet: read back, never written blind.
+    ...(intent === INTENTS.PAYMENT && tokens.some((t) => ['due', 'tomorrow', 'pending'].includes(t)) ? { uncertain: true } : {}),
     // Clearing a whole balance with no amount said ("Imran cleared", "udhaar chukta") always reads back first.
     ...(intent === INTENTS.PAYMENT && full && !amount ? { uncertain: true } : {}),
   };
