@@ -14,12 +14,15 @@
   // case), an optional "जी", and the romanised forms. The sentence starts there:
   // in a crowd Vosk can run a neighbour's last words into the front of it.
   // ponytail: a plain text match, no keyword spotter; misheard wake words are missed, not guessed.
-  // Smoke check (macOS Lekha voice, crowd behind): 3 of 4 came out मुंशी / मुंशी जी, one मंशा.
-  const W = '(?:मुंशी|मुँशी|मुन्शी|मुंसी|मुनशी|मंशा|munshi)';
+  const W = '(?:मुंशी|मुँशी|मुन्शी|मुंसी|मुनशी|munshi)';
   const WAKE = new RegExp(`(?:^|\\s)${W}(?:\\s?(?:${W}|जी|ji))*(?=\\s|$|[,।.!?])[\\s,।.!?]*`, 'i');
-  // The offline ear listens for these alone: far quicker and surer than hearing every
-  // Hindi word. The entry itself goes to the accurate ear the wake word opens.
-  const WAKE_WORDS = ['मुंशी', 'मुँशी', 'मुन्शी', 'मुनशी', 'जी'];
+  // Give Vosk alternatives for similar shop talk. Only WAKE can trigger the mic.
+  // Repeats weight the grammar: मुन्शी recovers wakes in a crowd, and मोहन
+  // keeps similar sounds from becoming a wake in the first partial.
+  const WAKE_WORDS = [
+    'मुंशी', 'मुन्शी', 'मुन्शी', 'मुन्शी', 'जी',
+    'मोहन', 'मोहन', 'मोहन', 'मोहन', 'मौसी', 'मुंसिफ', 'मन', 'से', 'मुश्किल', 'उधार',
+  ];
 
   let on = false;
   let handlers = {};
