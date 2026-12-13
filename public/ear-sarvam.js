@@ -272,6 +272,9 @@
     };
     const feed = (block) => {
       if (s.done || s.vadDone) return;
+      let sq = 0;
+      for (let i = 0; i < block.length; i++) sq += block[i] * block[i];
+      window.MunshiLevel = { v: Math.sqrt(sq / block.length), t: performance.now() }; // the mic pill's bars
       for (let i = 0; i < block.length; i++) {
         acc += block[i]; accN += 1;
         if (++phase >= step) {

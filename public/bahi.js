@@ -19,12 +19,7 @@
   const bars = document.createElement('span');
   bars.className = 'b-bars';
   bars.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 21; i++) {
-    const b = document.createElement('i');
-    b.style.animationDelay = `${((i * 137) % 900) / 1000}s`;
-    b.style.height = `${Math.round(10 + 23 * Math.sin((Math.PI * (i + 1)) / 22))}px`;
-    bars.append(b);
-  }
+  for (let i = 0; i < 21; i++) bars.append(document.createElement('i'));
   $('micButton').append(bars);
 
   const T = {
@@ -252,6 +247,88 @@
     say.replaceChildren(...parts);
   }
 
+
+  // ---------- the pill's bars follow the voice ----------
+  // Level, best first: the ear's own samples (offline Vosk, iPhone stream), then
+  // a meter of our own on a laptop, then, on a phone using the browser's speech
+  // (a second mic there can stop it hearing), a pulse each time a word arrives.
+  const E = [.25, .35, .5, .62, .75, .85, .93, 1, 1, 1, 1, 1, 1, 1, .93, .85, .75, .62, .5, .35, .25];
+  const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+  let amp = E.map(() => 0.1), loud = 0, floor = 0.004, sweep = 0, wordKick = 0, meter = null, meterWant = false, meterTimer = 0;
+
+  async function openMeter() {
+    meterWant = true;
+    if (meter || phone || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!meterWant) { stream.getTracks().forEach((tr) => tr.stop()); return; }
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const an = ctx.createAnalyser();
+      an.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(an);
+      meter = { stream, ctx, an, buf: new Float32Array(an.fftSize) };
+    } catch (_) { meter = null; /* no meter: the word pulse still moves the bars */ }
+  }
+  function closeMeter() {
+    meterWant = false;
+    if (!meter) return;
+    meter.stream.getTracks().forEach((tr) => tr.stop());
+    meter.ctx.close().catch(() => {});
+    meter = null;
+  }
+  function level() {
+    const shared = window.MunshiLevel;
+    if (shared && performance.now() - shared.t < 400) return shared.v;
+    if (meter) {
+      meter.an.getFloatTimeDomainData(meter.buf);
+      let sq = 0;
+      for (let i = 0; i < meter.buf.length; i++) sq += meter.buf[i] * meter.buf[i];
+      return Math.sqrt(sq / meter.buf.length);
+    }
+    return null;
+  }
+  function pulse() {
+    const list = bars.children;
+    if (mic.busy && !mic.listening) {
+      sweep = (sweep + 1) % 26;
+      for (let i = 0; i < list.length; i++) {
+        const a = 0.1 + 0.6 * Math.exp(-((i - sweep + 2) ** 2) / 3);
+        list[i].style.height = Math.round(3 + a * 30) + 'px';
+        list[i].style.background = Math.abs(i - sweep + 2) < 2 ? '#b5291b' : 'rgba(126,26,18,.3)';
+      }
+      return;
+    }
+    const v = level();
+    let now;
+    if (v === null) { now = wordKick; wordKick *= 0.82; }
+    else {
+      floor = v < floor ? Math.max(v, 0.002) : Math.min(floor * 1.002, 0.05); // room noise: drops at once, creeps back up
+      now = Math.min(1, Math.max(0, (v - floor * 1.5) * 18));
+    }
+    loud = loud * 0.5 + now * 0.5;
+    const silent = loud < 0.06;
+    amp = amp.map((a, i) => {
+      const target = silent ? 0.06 : Math.max(0.08, E[i] * loud * (0.3 + 0.7 * Math.random()));
+      return a * 0.35 + target * 0.65;
+    });
+    for (let i = 0; i < list.length; i++) {
+      list[i].style.height = Math.round(3 + Math.min(1, amp[i]) * 30) + 'px';
+      list[i].style.background = silent ? 'rgba(126,26,18,.45)' : '#7e1a12';
+    }
+  }
+  function micChanged() {
+    const on = mic.listening || mic.busy;
+    if (mic.listening) openMeter(); else closeMeter();
+    if (on && !meterTimer) meterTimer = setInterval(pulse, 90);
+    if (!on && meterTimer) { clearInterval(meterTimer); meterTimer = 0; amp = E.map(() => 0.1); loud = 0; }
+  }
+  let lastLive = '';
+  document.addEventListener('munshi:card', (ev) => {
+    const live = ev.detail && ev.detail.live;
+    if (live && live !== lastLive) wordKick = 1;
+    lastLive = live || '';
+  });
+
   // ---------- events from app.js ----------
   document.addEventListener('munshi:ledger', (ev) => {
     const next = ev.detail.ledger;
@@ -272,7 +349,7 @@
     render();
     dock();
   });
-  document.addEventListener('munshi:mic', (ev) => { mic = ev.detail; dock(); });
+  document.addEventListener('munshi:mic', (ev) => { mic = ev.detail; micChanged(); dock(); });
   document.addEventListener('munshi:lang', () => { render(); dock(); });
 
   $('bPeopleN').addEventListener('click', () => { who = ''; root.classList.add('show-right'); render(); });

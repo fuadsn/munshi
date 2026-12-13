@@ -140,12 +140,10 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
 .bahi #micButton::after { display: none; }
 .bahi #micButton > svg { position: absolute; inset: 0; margin: auto; width: 28px; height: 28px; stroke-width: 2; transition: opacity .2s; }
 .bahi #micButton .b-bars { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3px; opacity: 0; transition: opacity .2s; }
-.bahi #micButton .b-bars i { width: 3px; height: 33px; border-radius: 2px; background: #7e1a12; transform: scaleY(.25); }
+.bahi #micButton .b-bars i { width: 3px; height: 6px; border-radius: 2px; background: #7e1a12; transition: height .09s linear; }
 .bahi #micButton.is-listening, .bahi #micButton.is-busy { width: 190px; height: 56px; opacity: 1; }
 .bahi #micButton.is-listening > svg, .bahi #micButton.is-busy > svg { opacity: 0; }
 .bahi #micButton.is-listening .b-bars, .bahi #micButton.is-busy .b-bars { opacity: 1; }
-.bahi #micButton.is-listening .b-bars i { animation: bbar .9s ease-in-out infinite; }
-.bahi #micButton.is-busy .b-bars i { background: rgba(126,26,18,.3); animation: bbar .6s ease-in-out infinite; }
 .b-extra { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; font-size: 15px; color: #2a120c; }
 .b-extra label { display: inline-flex; align-items: center; gap: 6px; }
 

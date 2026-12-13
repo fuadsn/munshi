@@ -188,6 +188,7 @@
         let sum = 0;
         for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
         s.levels.push(Math.sqrt(sum / samples.length));
+        window.MunshiLevel = { v: s.levels[s.levels.length - 1], t: performance.now() }; // the mic pill's bars
         if (s.levels.length > MAX_LEVELS) s.levels.shift();
         s.recognizer.acceptWaveformFloat(samples, s.context.sampleRate);
       };
