@@ -32,13 +32,15 @@ h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-t
 .empty p { margin: 4px 0; }
 
 /* Scoreboard */
-.tiles { display: grid; grid-template-columns: repeat(5, 1fr); }
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.tile[hidden] { display: none; }
 .tile { display: flex; flex-direction: column; padding: 22px 20px 24px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .tiles .tile:first-child { border-left: 0; padding-left: 0; }
 .tile .label { order: 1; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); line-height: 14px; min-height: 28px; }
 .tile .label small { font-weight: 400; letter-spacing: .12em; }
 .tile .big { order: 2; margin-top: 10px; font: 500 52px/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
 .tile .sub { order: 3; margin-top: 10px; font-size: 14px; }
+.tile .flow { order: 4; margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
 .tile[data-good] .sub::before { margin-right: 6px; font-size: 13px; }
 .tile[data-good="true"] .sub::before { content: "✓"; color: var(--good); }
 .tile[data-good="false"] .sub::before { content: "!"; color: var(--brand); }

@@ -57,6 +57,7 @@
     $('rightSub').textContent = judged.length ? `edit rate ${pct(judged.length - right, judged.length)}, goal 0` : 'not recorded yet';
 
     const fixed = rows.filter((r) => r.corrected === true || r.action === 'corrected' || r.action === 'reversed').length;
+    $('tileBack').hidden = fixed === 0; // nothing to show until something was fixed
     $('backtrack').textContent = String(fixed);
     $('backSub').textContent = fixed === 1 ? 'entry fixed by just saying so' : 'entries fixed by just saying so';
 
@@ -64,6 +65,7 @@
     // older logs only flipped firstTimeRight on the credit or payment row.
     const writes = rows.filter((r) => ['credit', 'payment', 'corrected'].includes(r.action));
     const wrong = writes.filter((r) => r.wrong === true || (r.action !== 'corrected' && r.firstTimeRight === false)).length;
+    $('tileWrong').hidden = wrong === 0;
     $('wrong').textContent = String(wrong);
     $('wrongSub').textContent = `of ${writes.length} written: later undone, corrected or reversed`;
 
