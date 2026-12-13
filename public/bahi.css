@@ -157,7 +157,8 @@ body.bahi-on { margin: 0; background: #7e1a12; color: #f8e9c0; overflow: hidden;
 #handsFreeLabel { white-space: nowrap; }
 #handsFreeStatus { color: #e6bfa6; font-size: 14px; }
 .b-wake input:checked ~ #handsFreeStatus { color: #ffc93c; }
-.b-ear { align-self: center; display: flex; margin-top: 6px; border: 1px solid rgba(248,233,192,.5); border-radius: 12px; overflow: hidden; }
+.b-controls { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 18px; }
+.b-ear { display: flex; margin-top: 4px; border: 1px solid rgba(248,233,192,.5); border-radius: 12px; overflow: hidden; }
 .b-ear button { min-height: 40px; padding: 0 18px; border: 0; background: transparent; color: #f8e9c0; font: inherit; font-size: 15px; cursor: pointer; }
 .b-ear button[aria-pressed="true"] { background: #ffc93c; color: #7e1a12; font-weight: 600; }
 .b-ear button:disabled { opacity: .4; cursor: default; }

@@ -1970,7 +1970,7 @@
     else handsFree.pause();
   }
 
-  // Desktop: no wake word; a switch between Chrome's own recogniser and Sarvam's instead.
+  // Desktop: a switch between Chrome's own recogniser and Sarvam's, beside the wake word.
   function initEarSwitch() {
     const row = $('earRow');
     const buttons = [...row.querySelectorAll('button')];
@@ -1994,7 +1994,7 @@
   }
 
   function initHandsFree() {
-    if (isDesktop()) { initEarSwitch(); return; }
+    if (isDesktop()) initEarSwitch(); // the wake word stays too
     if (!handsFree || !ear || !window.Worker || !window.WebAssembly) return;
     const toggle = $('handsFreeToggle');
     const status = $('handsFreeStatus');
