@@ -221,7 +221,21 @@
 
   // Earcons. 'open': one soft low note, about 80 ms, as the mic opens. Kept
   // quiet so the mic it announces does not hear it as speech.
-  function chime(kind) {
+  function chime(kind, ms) {
+    if (kind === 'wake') {
+      // Near-silent, just before a reply: wakes a Bluetooth headset so its first word is not lost.
+      try {
+        const ac = audio();
+        if (!ac) return;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        gain.gain.value = 0.0001;
+        osc.connect(gain).connect(ac.destination);
+        osc.start();
+        osc.stop(ac.currentTime + (ms || 800) / 1000);
+      } catch (_) { /* silence is fine */ }
+      return;
+    }
     if (kind !== 'open') return;
     try {
       const ac = audio();

@@ -153,6 +153,7 @@
     if (state.listening && !micWasOn && state.speakOn) {
       try { if (window.MunshiCard && window.MunshiCard.chime) window.MunshiCard.chime('open'); } catch (_) { /* no sound is fine */ }
     }
+    if (micWasOn && !state.listening) { micOffAt = now(); checkRoute(); }
     micWasOn = state.listening;
     el.mic.classList.toggle('is-listening', state.listening);
     el.mic.classList.toggle('is-busy', state.busy);
@@ -610,7 +611,7 @@
     // but only if the person was already talking to it.
     // The owner may dismiss the question before the reply finishes.
     const followUp = result.pending && source === 'voice' ? () => {
-      if (state.pending === result.pending) useMic();
+      if (state.pending === result.pending && !state.listening && !state.busy) useMic();
     } : null;
     if (turn) turn.stages.replyStart = now();
     // Say less when sure: the engine's two-word reply if it has one.
@@ -634,33 +635,75 @@
     return { voice: voice || null, known: true };
   }
 
+  // The reply must never be clipped. Three things clip it:
+  //  - starting while the sound is still switching back from the mic (worst on
+  //    Bluetooth, which drops from call mode back to music mode): wait a moment;
+  //  - the mic reopening before the last word has played: a gap after it ends;
+  //  - Chrome stopping a long utterance (~15 s), or one spoken straight after
+  //    cancel(): long replies go a sentence at a time, cancel() only if speaking.
+  const SPEAK_LEAD_MS = 250;
+  const SPEAK_LEAD_BT_MS = 700;
+  const FOLLOW_UP_GAP_MS = 350;
+  let micOffAt = -1e9;
+  let bluetooth = false;
+
+  function checkRoute() {
+    const md = navigator.mediaDevices;
+    if (!md || !md.enumerateDevices) return;
+    md.enumerateDevices().then((ds) => {
+      bluetooth = ds.some((d) => d.kind !== 'videoinput' && /airpods|bluetooth|buds|beats|\bbt\b/i.test(d.label));
+    }).catch(() => {});
+  }
+  checkRoute();
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', checkRoute);
+
+  // Stop the reply, and one about to start (the owner took the mic).
+  function hush() {
+    clearTimeout(speak.timer);
+    speak.timer = null;
+    if (synth) { synth.cancel(); }
+  }
+
   function speak(text, onDone) {
-    const finish = () => { if (onDone) onDone(); };
-    if (!synth || !state.speakOn || !text) { if (onDone) setTimeout(finish, 400); return; }
+    let called = false;
+    const once = () => { if (!called) { called = true; if (onDone) setTimeout(onDone, FOLLOW_UP_GAP_MS); } };
+    if (!synth || !state.speakOn || !text) { once(); return; }
     const langCode = t('speech');
     const { voice, known } = pickVoice(langCode);
     if (known && !voice) {
       // Reading Malayalam with an English voice is worse than staying quiet.
       showNotice(t('noVoice'));
-      if (onDone) setTimeout(finish, 400);
+      once();
       return;
     }
-    let called = false;
-    const once = () => { if (!called) { called = true; finish(); } };
-    try {
-      synth.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = langCode;
-      if (voice) utterance.voice = voice;
-      utterance.rate = 0.95;
-      utterance.onend = once;
-      utterance.onerror = once;
-      speak.current = utterance; // Chrome drops an utterance nothing holds, cutting it off mid-word
-      synth.speak(utterance);
-    } catch (_) {
-      // A broken speech engine must never block the ledger: the reply is on screen.
-      once();
+    clearTimeout(speak.timer);
+    const busy = synth.speaking || synth.pending;
+    if (busy) synth.cancel();
+    const parts = text.length > 140 ? text.replace(/([.?!।])\s+/g, '$1\n').split('\n').filter(Boolean) : [text];
+    const lead = Math.max(busy ? 80 : 0, (bluetooth ? SPEAK_LEAD_BT_MS : SPEAK_LEAD_MS) - (now() - micOffAt));
+    if (bluetooth && lead > 0) {
+      try { if (window.MunshiCard && window.MunshiCard.chime) window.MunshiCard.chime('wake', lead + 300); } catch (_) { /* no sound is fine */ }
     }
+    speak.timer = setTimeout(() => {
+      speak.timer = null;
+      try {
+        // Held here: Chrome drops an utterance nothing holds, cutting it off mid-word.
+        speak.current = parts.map((part, i) => {
+          const utterance = new SpeechSynthesisUtterance(part);
+          utterance.lang = langCode;
+          if (voice) utterance.voice = voice;
+          utterance.rate = 0.95;
+          if (i === parts.length - 1) utterance.onend = once;
+          // Stopped on purpose (the owner took the mic): no follow-up.
+          utterance.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') once(); };
+          synth.speak(utterance);
+          return utterance;
+        });
+      } catch (_) {
+        // A broken speech engine must never block the ledger: the reply is on screen.
+        once();
+      }
+    }, lead);
   }
 
   // ---------- how loud the owner is at the counter ----------
@@ -1051,7 +1094,7 @@
     }
     if (state.listening) { stopListening(); return; }
     if (state.busy) return;
-    if (synth) synth.cancel();
+    hush();
     showNotice('');
 
     const recognition = state.speech === 'offline' ? earRecognition(window.MunshiOfflineEar)
@@ -1347,7 +1390,7 @@
     if (state.listening) { stopRecording(true); return; }
     if (state.busy || state.opening) return;
     if (again !== true) autoRetries = 0;
-    if (synth) synth.cancel();
+    hush();
     showNotice('');
     warmServer();
 
@@ -1547,7 +1590,7 @@
     state.pending = null;
     stopListening();
     cancelRecording();
-    if (synth) synth.cancel();
+    hush();
     try { localStorage.setItem('munshi.lang', lang); } catch (_) { /* private mode */ }
     renderStaticText();
     renderLedger();
@@ -1608,7 +1651,7 @@
   });
   el.speakToggle.addEventListener('change', () => {
     state.speakOn = el.speakToggle.checked;
-    if (!state.speakOn && synth) synth.cancel();
+    if (!state.speakOn) hush();
   });
 
   // "Your shop": a name set here wins over the server's.
