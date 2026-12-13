@@ -104,11 +104,17 @@ test('a near-miss name is confirmed with yes or no, never guessed', () => {
   assert.equal(ledger.summary().customerCount, 1);
   assert.equal(ledger.balanceOf('Ramesh'), 500);
 
-  // no -> it really is a different person, so a new account is opened
+  // no -> confirm the new account before writing the credit
   ({ ledger, say } = conversation());
   say('Kiran ko 300 udhaar');
+  const before = ledger.snapshot();
   assert.equal(say('Karan took 200 rupees on credit', 'en').action, 'ask');
-  assert.equal(say('no', 'en').action, 'credit');
+  const confirmNew = say('no', 'en');
+  assert.equal(confirmNew.action, 'ask');
+  assert.equal(confirmNew.pending.newAccount, true);
+  assert.equal(confirmNew.pending.name, 'Karan');
+  assert.deepEqual(ledger.snapshot(), before);
+  assert.equal(say('yes', 'en').action, 'credit');
   assert.equal(ledger.summary().customerCount, 2);
   assert.equal(ledger.balanceOf('Karan'), 200);
   assert.equal(ledger.balanceOf('Kiran'), 300);

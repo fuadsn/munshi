@@ -63,7 +63,7 @@
   { "text": "Anil ka kitna baaki hai", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "Remesh ko 50 udhaar", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "Sumesh paid 90", "lang": "en", "expect": { "kind": "ask" } },
-  { "text": "Sunita ko 120 udhaar", "lang": "hi", "expect": { "kind": "ask" } },
+  { "text": "Sunita ko 120 udhaar", "lang": "hi", "expect": { "kind": "write", "type": "credit", "name": "Sunita", "amount": 120 } },
   { "text": "पूजा ने सौ रुपये दिए", "lang": "hi", "expect": { "kind": "ask" } },
   { "text": "Farhan paid 250 rupees", "lang": "en", "expect": { "kind": "ask" } },
   { "text": "naya khata Ramesh Kumar ko 200 udhaar", "lang": "hi", "expect": { "kind": "write", "type": "credit", "name": "Ramesh Kumar", "amount": 200 } },
