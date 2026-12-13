@@ -746,8 +746,8 @@
 
   const VOICE_KEY = 'munshi.voice';
   const EARCON_MS = 150;         // the mic-open beep: never measured as the owner's voice
-  const FAR_VOICE_RATIO = 0.50;  // below this share of the owner's median: ignore
-  const UNCERTAIN_VOICE_RATIO = 0.70; // through this share: read money back
+  const FAR_VOICE_RATIO = 0.30;  // below this share of the owner's median: ignore
+  const UNCERTAIN_VOICE_RATIO = 0.50; // through this share: read money back
   const VOICE_LEARN_AFTER = 3;   // accepted sentences before the check starts
   const VOICE_KEEP = 21;         // the median is over the last this many
   const owner = { levels: [], heard: null, learned: false, uncertain: false };
@@ -1251,7 +1251,8 @@
   // A shop counter is noisy: let the browser clean the voice wherever we open the
   // mic ourselves (here and in ear-vosk.js). Chrome's own recogniser (startListening)
   // opens the mic itself, so none of this, nor the far-voice check, reaches it.
-  const CLEAN_AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  // Noise suppression off: it smeared words for the recognisers. Echo cancelling stays, so Munshi never hears its own reply.
+  const CLEAN_AUDIO = { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 };
 
   function micIsLive() {
     return Boolean(mic.stream) && mic.stream.getAudioTracks().some((track) => track.readyState === 'live');

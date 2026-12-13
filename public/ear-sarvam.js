@@ -326,7 +326,7 @@
     ctx.resume().catch(() => {});
     try { attach(s); } catch (_) { degrade(s, 'socket refused'); }
     navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 },
     }).then((stream) => wire(s, stream)).catch((err) => {
       if (s.done) return;
       finish(s);
