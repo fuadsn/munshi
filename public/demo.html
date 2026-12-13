@@ -11,17 +11,15 @@
 </head>
 <body>
   <header class="top">
-    <div>
-      <h1>Munshi, measured</h1>
-      <p class="lede">Voice khata for small shops, held to Wispr Flow's bars: under 700 ms from stop-speaking to text, a small tail over 1 s, edits heading to zero, and Backtrack when you change your mind mid-sentence.</p>
-    </div>
-    <div class="meta"><a href="/">Open the app</a><a href="/proof">Run the full test bench</a><span id="coreVersion"></span></div>
+    <div class="bar"><span class="brand">Munshi</span><div class="meta"><span id="coreVersion"></span><a href="/proof">Full test bench</a><a class="cta" href="/">App kholo &rarr;</a></div></div>
+    <h1>Munshi, measured</h1>
+    <p class="lede">A voice khata for kirana shops, held to Wispr Flow's own bars: under 700 ms from stop speaking to written, a small tail over 1 s, edits heading to zero, and Backtrack when you change your mind mid-sentence.</p>
   </header>
 
   <p id="coreMissing" class="banner" hidden>Munshi Core did not load (<code>/core.js</code>). Run <code>npm run build:core</code>.</p>
 
   <section id="scoreboard">
-    <h2>Scoreboard <small>sentences spoken in the app, in this browser</small></h2>
+    <h2>Scoreboard <small>Sentences spoken in the app, in this browser</small></h2>
     <div id="boardEmpty" class="empty" hidden>
       <p>No sentences timed in this browser yet.</p>
       <p>Open <a href="/">the app</a> in this browser and speak a few. This board fills in on its own as you go.</p>
@@ -34,13 +32,13 @@
         <div class="tile" id="tileBack"><span class="label">Backtrack: fixed by voice</span><span class="big" id="backtrack"></span><span class="sub" id="backSub"></span></div>
         <div class="tile" id="tileWrong"><span class="label">Wrong entries saved</span><span class="big" id="wrong"></span><span class="sub" id="wrongSub"></span></div>
       </div>
-      <h3>Recent sentences <span class="legend"><i class="sw speech"></i>speech service <i class="sw munshi"></i>Munshi (understand + write) <i class="sw line"></i>700 ms</span></h3>
+      <h2 class="sub2">Stop speaking &rarr; written, per sentence <span class="legend"><i class="sw speech"></i>Speech service <i class="sw munshi"></i>Munshi (understand + write) <i class="sw line"></i>700 ms, Flow's line</span></h2>
       <ol id="bars" class="bars"></ol>
     </div>
   </section>
 
   <section id="testset">
-    <h2>Test set <small>realistic shop sentences, run here in the browser</small></h2>
+    <h2>Test set <small>Realistic shop sentences, run here in the browser &middot; &#8377;0 per sentence</small></h2>
     <div class="tile bench" id="tileBench"><span class="label">Test bench <small>from the test suite</small></span><span class="big" id="bench">–</span><span class="sub" id="benchSub">Loading /bench.json…</span></div>
     <div class="runrow">
       <button id="runSet" type="button">Run all sentences</button>
@@ -54,7 +52,7 @@
   </section>
 
   <section id="playground">
-    <h2>Playground <small>type anything a shopkeeper might say</small></h2>
+    <h2>Playground <small>Type anything a shopkeeper might say. Nothing leaves the browser.</small></h2>
     <input id="playInput" type="text" autocomplete="off" spellcheck="false" placeholder="Suresh ko 500, nahi nahi 300 udhaar">
     <p class="caption">This is Munshi Core: one file, <code>/core.js</code>, that any voice app could load. Nothing here leaves the browser.</p>
     <div class="playout">

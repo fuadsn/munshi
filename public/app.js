@@ -116,6 +116,7 @@
     return (Array.from(name)[0] || '?').toUpperCase();
   }
 
+  const emit = (name, detail) => { try { document.dispatchEvent(new CustomEvent('munshi:' + name, { detail })); } catch (_) { /* the view is optional */ } };
   function node(tag, className, text) {
     const n = document.createElement(tag);
     if (className) n.className = className;
@@ -157,6 +158,7 @@
     const status = state.listening ? t('listening') : state.busy ? t('working') : t('tapToSpeak');
     el.micStatus.textContent = status;
     el.micLabel.textContent = state.listening ? t('tapToStop') : t('tapToSpeak');
+    emit('mic', { listening: state.listening, busy: state.busy });
   }
 
   function entryRow(entry, showName) {
@@ -203,6 +205,7 @@
     el.total.textContent = rupees(ledger.summary.totalOutstanding);
     el.totalSub.textContent = t('owingCount', ledger.summary.customersWithDues);
     el.undo.disabled = ledger.summary.entryCount === 0;
+    emit('ledger', { ledger, focus: state.focus });
 
     el.demoNote.hidden = !ledger.demo;
     el.demoNote.textContent = ledger.demo ? t('demoNote') : '';
@@ -382,6 +385,7 @@
     if (!box) return false;
     try {
       window.MunshiCard.render(box, { why: [], learned: null, question: null, live: '', timingMs: null, ...model });
+      emit('card', { why: [], live: '', timingMs: null, ...model });
       return true;
     } catch (err) {
       console.warn('[munshi] card', err);
@@ -393,6 +397,7 @@
     clearTimeout(graceTimer);
     const box = cardBox();
     if (box) { try { window.MunshiCard.clear(box); } catch (_) { /* card.js broke: the exchange text remains */ } }
+    emit('card', null);
   }
 
   function tick() {

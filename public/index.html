@@ -13,9 +13,49 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400..600&family=Anek+Latin:wght@400..700&family=Anek+Devanagari:wght@400..700&family=Tiro+Devanagari+Hindi&display=swap">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/bahi.css">
 </head>
 <body>
-  <header class="topbar">
+  <div class="bahi" id="bahi">
+    <header class="b-head">
+      <div class="b-brand">
+        <button type="button" class="b-back" id="bBack"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="bBackTxt">Aaj</span></button>
+        <span class="b-title">Munshi</span><span class="b-sub" id="bShop"></span>
+      </div>
+      <div class="b-tools" id="bTools"><button type="button" class="b-link" id="bShopBtn">Dukaan aur UPI</button></div>
+    </header>
+    <section class="b-stats">
+      <span class="b-lab" id="bL_total">Kul baaki</span><span class="b-lab r" id="bL_people">Log</span><span class="b-lab r" id="bL_today">Aaj</span><span class="b-lab r s3" id="bL_old">30+ din</span>
+      <div class="b-total"><span class="b-rs">₹</span><span class="b-num" id="bTotal">0</span></div>
+      <button type="button" class="b-stat" id="bPeopleN">0</button><span class="b-stat" id="bToday">0</span><span class="b-stat s3" id="bOld">0</span>
+    </section>
+    <div class="b-spread">
+      <section class="b-page left" id="bLeft">
+        <div class="b-ph"><span class="b-kick" id="bLeftKick">AAJ KA PANNA</span><span>॥ शुभ लाभ ॥</span><span class="b-sp"></span></div>
+        <div class="b-cols" id="bLeftCols"></div>
+        <div class="b-rule2" aria-hidden="true"></div>
+        <i class="b-vr v0" aria-hidden="true"></i><i class="b-vr v2" aria-hidden="true"></i><i class="b-vr v3" aria-hidden="true"></i>
+        <div class="b-area"><div class="b-lines" id="bLeftRows"></div></div>
+        <div class="b-foot" id="bLeftFoot"></div>
+      </section>
+      <section class="b-page right people" id="bRight">
+        <div class="b-ph"><button type="button" class="b-kick" id="bRightKick">SAB LOG</button><span id="bRightTitle">॥ शुभ लाभ ॥</span><span class="b-sp"></span></div>
+        <div class="b-cols" id="bRightCols"></div>
+        <div class="b-rule2" aria-hidden="true"></div>
+        <i class="b-vr v0" aria-hidden="true"></i><i class="b-vr v2" aria-hidden="true"></i><i class="b-vr v3" aria-hidden="true"></i>
+        <div class="b-area"><div class="b-lines" id="bRightRows"></div></div>
+        <div class="b-foot" id="bRightFoot"></div>
+      </section>
+    </div>
+    <div class="b-dock">
+      <div class="b-say" id="bSay" aria-live="polite"></div>
+      <div id="bTypeSlot"></div>
+      <div class="b-pillrow" id="bPill"></div>
+    </div>
+  </div>
+  <dialog class="b-drawer" id="bDrawer"><div class="b-drawer-in"><div class="b-drawer-top"><h2 id="bDrawerTitle">Dukaan aur UPI</h2><button type="button" class="b-link" id="bDrawerClose" style="color:#7e1a12">✕</button></div><div class="b-extra" id="bExtra"></div><div id="bDrawerBody"></div></div></dialog>
+
+  <header class="topbar legacy">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
@@ -31,7 +71,7 @@
     </div>
   </header>
 
-  <main class="layout">
+  <main class="layout legacy">
     <section class="card voice" aria-labelledby="voiceTitle">
       <h2 id="voiceTitle" class="sr-only" data-i18n="voiceTitle"></h2>
 
@@ -257,6 +297,7 @@
   <script src="/upi-scanner.js" defer></script>
   <script src="/upi-setup.js" defer></script>
   <script src="/onboarding.js" defer></script>
+  <script src="/bahi.js" defer></script>
   <script src="/app.js" defer></script>
   <script>
     // Offline shell only; the app works the same if this fails.
