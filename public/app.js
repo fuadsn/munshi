@@ -626,7 +626,11 @@
     if (!voices.length) return { voice: null, known: false };
     const want = langCode.toLowerCase();
     const norm = (v) => v.lang.replace('_', '-').toLowerCase();
-    const voice = voices.find((v) => norm(v) === want) || voices.find((v) => norm(v).startsWith(want.slice(0, 2)));
+    // Prefer a natural voice: the compact system ones (Rishi, Veena) sound robotic.
+    const good = (v) => /google|natural|neural|enhanced|premium|siri/i.test(v.name);
+    const exact = voices.filter((v) => norm(v) === want);
+    const near = voices.filter((v) => norm(v).startsWith(want.slice(0, 2)));
+    const voice = exact.find(good) || (want.startsWith('en') && near.find(good)) || exact[0] || near.find(good) || near[0];
     return { voice: voice || null, known: true };
   }
 
@@ -651,6 +655,7 @@
       utterance.rate = 0.95;
       utterance.onend = once;
       utterance.onerror = once;
+      speak.current = utterance; // Chrome drops an utterance nothing holds, cutting it off mid-word
       synth.speak(utterance);
     } catch (_) {
       // A broken speech engine must never block the ledger: the reply is on screen.

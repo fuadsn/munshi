@@ -61,7 +61,8 @@
 
   function query(lang, names) {
     const q = new URLSearchParams({
-      language_code: lang === 'en' ? 'en-IN' : 'hi-IN', model: 'saaras:v4', encoding: 'linear16',
+      // auto: the words come out in the language spoken (Hindi in Devanagari, English in Latin), whatever the tab.
+      language_code: 'auto', model: 'saaras:v4', encoding: 'linear16',
       sample_rate: String(RATE), stream_type: 'fast', endpointing: 'manual',
     });
     // Balances reorder the customer list after most writes. Keep the same

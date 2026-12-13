@@ -14,7 +14,6 @@
  */
 
 const DEFAULT_URL = 'https://api.sarvam.ai/speech-to-text';
-const LANGUAGE_CODES = { hi: 'hi-IN', en: 'en-IN' };
 const MAX_AUDIO_BYTES = 3 * 1024 * 1024;
 const TIMEOUT_MS = 20000;
 const MAX_KEYTERMS = 40;
@@ -69,7 +68,7 @@ async function transcribe({ audio, mime = 'audio/webm', lang = 'hi', keyterms = 
   form.append('file', new Blob([audio], { type }), `speech.${extensionFor(type)}`);
   form.append('model', model);
   form.append('mode', mode);
-  form.append('language_code', LANGUAGE_CODES[lang] || 'unknown');
+  form.append('language_code', 'unknown'); // detect: the words follow the language spoken, not the tab
   const terms = [...new Set(keyterms.filter((t) => typeof t === 'string' && t.trim()))]
     .map((t) => t.trim().slice(0, MAX_KEYTERM_LENGTH))
     .slice(0, MAX_KEYTERMS);

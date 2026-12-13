@@ -184,10 +184,11 @@ function reply(lang, key, data = {}) {
   return table[key](data);
 }
 
-/** Two words for a routine entry: "Ramesh, 200. Kul 650." */
+/** A few words for a routine entry: "Ramesh, 200 उधार। कुल 650।" */
 function shortReply(lang, { name, amount, type, balance }) {
   const en = lang === 'en';
-  const paid = type === 'payment' ? (en ? ' paid' : ' जमा') : '';
+  // Say which way the money went, or the reply sounds cut off: "Suraj, 200 credit. Total 700."
+  const paid = type === 'payment' ? (en ? ' paid' : ' जमा') : (en ? ' credit' : ' उधार');
   const left = balance < 0
     ? (en ? `Advance ${money(-balance)}.` : `एडवांस ${money(-balance)}।`)
     : (en ? `Total ${money(balance)}.` : `कुल ${money(balance)}।`);
