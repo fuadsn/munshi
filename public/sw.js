@@ -3,7 +3,7 @@
  * /api/ calls and other origins are never touched. */
 const CACHE = 'munshi-shell-v2';
 const SHELL = ['/', '/styles.css', '/i18n.js', '/vad.js', '/core.js', '/card.js', '/ear-vosk.js', '/ear-sarvam.js', '/handsfree.js', '/upi.js', '/upi-scanner.js', '/upi-setup.js', '/app.js',
-  '/manifest.webmanifest', '/icon.svg',
+  '/onboarding.js', '/manifest.webmanifest', '/icon.svg',
   '/proof', '/proof/proof.css', '/proof/bench.js', '/proof/proof.js', '/proof/sentences.json'];
 
 self.addEventListener('install', (event) => {

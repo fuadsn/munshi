@@ -87,6 +87,7 @@
     // A manual edit or dismissal supersedes a photo still being decoded.
     form.addEventListener('input', event => { if (event.target !== photo) stop(); });
     form.addEventListener('submit', stop);
+    form.addEventListener('reset', stop);
     form.querySelector('#skipUpi')?.addEventListener('click', stop);
     photo.addEventListener('change', () => {
       const file = photo.files[0];

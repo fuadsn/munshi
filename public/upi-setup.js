@@ -4,7 +4,7 @@
 
   const { parseText, suggestions } = window.MunshiUpi;
 
-  function bind(form, { t, save }) {
+  function bind(form, { t, save, allowEmpty = false }) {
     const input = form.querySelector('.upi-field input');
     const name = form.querySelector('#shopNameInput');
     const hint = form.querySelector('.shop-hint');
@@ -48,7 +48,7 @@
     form.addEventListener('submit', event => {
       event.preventDefault();
       const parsed = parseText(input.value);
-      if (!parsed && (!name || input.value.trim())) {
+      if (!parsed && (input.value.trim() || (!name && !allowEmpty))) {
         hint.textContent = t('upiInvalid');
         input.setAttribute('aria-invalid', 'true');
         input.focus();

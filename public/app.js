@@ -4,7 +4,7 @@
 
   const I18N = window.MUNSHI_I18N;
   const LANGS = Object.keys(I18N);
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const synth = window.speechSynthesis || null;
   // Brave ships the speech recognition API but no speech service behind it,
   // so every attempt ends in a "network" error even when the internet is fine.
@@ -57,6 +57,10 @@
 
   const STORE_KEY = 'munshi.ledger';
   try { state.store = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (_) { state.store = null; }
+  const onboarding = window.MunshiOnboarding;
+  let settingUp = false;
+  let deviceOnly = Boolean(state.store?.deviceOnly);
+  let firstSetupId = null;
 
   // "Your shop": name and UPI ID, under their own key so "Start fresh" keeps them.
   const SHOP_KEY = 'munshi.shop';
@@ -209,6 +213,11 @@
     el.recent.replaceChildren(...(ledger.recent.length
       ? ledger.recent.map((e) => entryRow(e, true))
       : [node('li', 'empty', t('noEntries'))]));
+    if (firstSetupId !== null) {
+      // Use committed rows, so questions never appear and corrections replace the old amount.
+      $('setupEntries').replaceChildren(...ledger.recent
+        .filter(e => e.id >= firstSetupId).map(e => entryRow(e, true)));
+    }
   }
 
   function showExchange(heard, replyText, interim) {
@@ -221,6 +230,7 @@
   function showNotice(text) {
     el.notice.hidden = !text;
     el.notice.textContent = text || '';
+    el.notice.classList.toggle('ready', text === t('setupReady'));
   }
 
   // Shown up front when this browser cannot do voice input at all.
@@ -235,12 +245,15 @@
 
   // Ask the server, without keeping anything it says.
   async function post(path, body, signal) {
+    if (settingUp || (deviceOnly && !(path === '/api/voice' && body.dryRun))) {
+      throw new Error('This ledger stays on this device');
+    }
     const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // `state` is ignored by a server that stores the ledger itself.
-      // The shop's settings ride along, so a server-side engine can add the pay link too.
-      body: JSON.stringify({ ...body, ...shopInput(), state: state.store }),
+      // showReminder builds the pay link locally. Neither shop field has
+      // to travel with a command. A private ledger stays here too.
+      body: JSON.stringify(deviceOnly ? { ...body, pending: null } : { ...body, state: state.store }),
       signal,
     });
     if (!res.ok) {
@@ -294,6 +307,13 @@
 
   function persist() {
     if (state.storage !== 'browser') return;
+    // Only a written balance should switch a disk-backed host to this
+    // browser's ledger. Leave an unanswered question out of storage.
+    if (firstSetupId !== null && !deviceOnly) {
+      if (!state.ledger.recent.some(e => e.id >= firstSetupId)) return;
+      deviceOnly = true;
+    }
+    if (deviceOnly) state.store.deviceOnly = true;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state.store)); } catch (_) { /* private mode: kept in memory */ }
   }
 
@@ -312,12 +332,22 @@
 
   async function loadLedger() {
     try {
-      const data = await api('/api/ledger', {});
-      state.ledger = data;
+      // Discover storage mode and any pre-existing disk entries without
+      // uploading a shop name, UPI ID or the contents of localStorage.
+      const response = await fetch('/api/ledger');
+      if (!response.ok) throw new Error('Ledger unavailable');
+      const data = await response.json();
+      if (deviceOnly || (data.storage === 'browser' && state.store && core())) {
+        state.storage = 'browser';
+        state.ledger = core().handle({ text: '' }, state.store).result.ledger;
+      } else if (data.storage === 'browser' && state.store) {
+        state.ledger = await api('/api/ledger', {});
+      } else {
+        state.ledger = adopt(data);
+      }
       state.serverSpeech = Boolean(data.speech && data.speech.server && canRecord());
       state.speech = chooseSpeech();
       el.shopName.textContent = data.shopName;
-      warmServer();
       return data;
     } catch (_) {
       // No network: a ledger this browser already holds still works with the local engine.
@@ -570,7 +600,10 @@
   function answer(result, source, turn) {
     // When the app asked a question, open the mic again for the answer,
     // but only if the person was already talking to it.
-    const followUp = result.pending && source === 'voice' ? () => useMic() : null;
+    // The owner may dismiss the question before the reply finishes.
+    const followUp = result.pending && source === 'voice' ? () => {
+      if (state.pending === result.pending) useMic();
+    } : null;
     if (turn) turn.stages.replyStart = now();
     // Say less when sure: the engine's two-word reply if it has one.
     speak(result.short || result.reply, followUp);
@@ -1697,7 +1730,8 @@
   el.reset.addEventListener('click', async () => {
     if (!window.confirm(t('confirmReset'))) return;
     try {
-      const result = await api('/api/reset', { confirm: true });
+      const result = deviceOnly ? keepHere(engineHere({ text: '', pending: null }, null))
+        : await api('/api/reset', { confirm: true });
       state.ledger = { ...state.ledger, ...result.ledger };
       state.pending = null;
       state.focus = null;
@@ -1705,11 +1739,13 @@
       clearCard();
       el.exchange.hidden = true;
       renderLedger();
+      if (deviceOnly) persist();
     } catch (_) {
       showNotice(t('serverError'));
     }
   });
   document.addEventListener('keydown', (event) => {
+    if (settingUp) return;
     const typingNow = /^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(document.activeElement.tagName);
     if (event.code === 'Space' && !typingNow && !event.repeat) {
       event.preventDefault();
@@ -1768,6 +1804,51 @@
 
   // ---------- start ----------
 
+  function openSetup() {
+    const original = { storage: state.storage, speech: state.speech, serverSpeech: state.serverSpeech,
+      ledger: state.ledger, store: state.store, SpeechRecognition };
+    settingUp = true;
+    // The same mic as the app: on-device-only speech is missing on most Chrome,
+    // which would leave setup typing-only. Setup stays quiet.
+    state.speakOn = false;
+    onboarding.open({
+      t, shop, saveShop, Recognizer: SpeechRecognition,
+      startBalances() {
+        // A forced tour must not hide a real disk ledger behind an empty local one.
+        if (!core() || (state.storage === 'server' && state.ledger?.summary.entryCount && !state.ledger.demo)) return false;
+        state.storage = 'browser';
+        state.ledger = core().handle({ text: '' }, state.store).result.ledger;
+        firstSetupId = (state.ledger.recent[0]?.id || 0) + 1;
+        showVoiceSupportNotice();
+        return true;
+      },
+      finish(done) {
+        clearTimeout(dictation.timer);
+        dictation.turn = null;
+        el.typeInput.value = '';
+        state.recognition?.abort();
+        clearCard();
+        el.exchange.hidden = true;
+        state.pending = null;
+        firstSetupId = null;
+        settingUp = false;
+        SpeechRecognition = original.SpeechRecognition;
+        state.speech = original.speech;
+        state.serverSpeech = original.serverSpeech;
+        state.speakOn = el.speakToggle.checked;
+        if (!deviceOnly) {
+          state.storage = original.storage;
+          state.ledger = original.ledger;
+          state.store = original.store;
+        }
+        renderStaticText();
+        renderLedger();
+        showVoiceSupportNotice();
+        if (done) showNotice(t('setupReady'));
+      },
+    });
+  }
+
   (async function init() {
     let saved = null;
     try { saved = localStorage.getItem('munshi.lang'); } catch (_) { /* private mode */ }
@@ -1775,8 +1856,12 @@
     serverShopName = (data && data.shopName) || '';
     showShop();
     state.lang = LANGS.includes(saved) ? saved : (data && LANGS.includes(data.defaultLang) ? data.defaultLang : 'hi');
+    const firstRun = onboarding?.needed(SHOP_KEY, state.ledger?.summary.entryCount || state.store?.entries?.length);
     renderStaticText();
+    if (firstRun) openSetup();
     renderLedger();
+    if (firstRun) return;
+    warmServer();
     showVoiceSupportNotice();
     // The home-screen "Speak" shortcut opens /?listen=1. iOS opens no mic without a tap.
     let listen = null;
