@@ -209,10 +209,11 @@ test('spoken variants and existing debt statements stay distinct', () => {
 });
 
 test('a delayed yes cannot clear or adjust a balance that changed after the read-back', () => {
-  for (const command of ['രമേശ് മുഴുവൻ തീർത്തു', 'രമേശിന്റെ ബാക്കി 300 ആക്കൂ']) {
+  // A full clear is dropped; a new balance is asked again from the balance as it is now. Nothing written either way.
+  for (const [command, after] of [['രമേശ് മുഴുവൻ തീർത്തു', 'cancelled'], ['രമേശിന്റെ ബാക്കി 300 ആക്കൂ', 'ask']]) {
     const { book, say } = conversation();
     say(command, 'ask', 500);
     book.addEntry({ name: 'Ramesh', type: 'payment', amount: 75 });
-    say('അതെ', 'cancelled', 425);
+    say('അതെ', after, 425);
   }
 });

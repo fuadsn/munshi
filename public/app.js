@@ -621,9 +621,14 @@
     // When the app asked a question, open the mic again for the answer,
     // but only if the person was already talking to it.
     // The owner may dismiss the question before the reply finishes.
-    const followUp = result.pending && (source === 'voice' || source === 'handsfree') ? () => {
+    // A question, or a "sorry, say it again": the mic opens again by itself. Without an open
+    // question that happens twice in a row at most, so a noisy shop never keeps it open for ever.
+    const sorry = !result.pending && ['ask', 'unknown', 'not_found'].includes(result.action) && sorryLeft > 0;
+    if (sorry) sorryLeft -= 1;
+    else if (!result.pending) sorryLeft = 2;
+    const followUp = (result.pending || sorry) && (source === 'voice' || source === 'handsfree') ? () => {
       if (source === 'handsfree' && !handsFree.on) return;
-      if (state.pending === result.pending && micAvailable()) useMic();
+      if ((state.pending || null) === (result.pending || null) && micAvailable()) useMic();
     } : null;
     if (turn) turn.stages.replyStart = now();
     // Say less when sure: the engine's two-word reply if it has one.
@@ -671,6 +676,7 @@
 
   // Nothing heard after a tap: say so, and listen once more (once per tap, so a quiet shop never loops).
   let sayAgainLeft = 0;
+  let sorryLeft = 2; // re-opens after a "sorry" with no question open
   function askAgainAloud() {
     if (sayAgainLeft <= 0 || document.hidden) { showNotice(t('micNoSpeech')); return; }
     sayAgainLeft -= 1;
@@ -756,8 +762,8 @@
 
   const VOICE_KEY = 'munshi.voice';
   const EARCON_MS = 150;         // the mic-open beep: never measured as the owner's voice
-  const FAR_VOICE_RATIO = 0.30;  // below this share of the owner's median: ignore
-  const UNCERTAIN_VOICE_RATIO = 0.50; // through this share: read money back
+  const FAR_VOICE_RATIO = 0.50;  // below this share of the owner's median: ignore
+  const UNCERTAIN_VOICE_RATIO = 0.70; // through this share: read money back
   const VOICE_LEARN_AFTER = 3;   // accepted sentences before the check starts
   const VOICE_KEEP = 21;         // the median is over the last this many
   const owner = { levels: [], heard: null, learned: false, uncertain: false };
@@ -1272,8 +1278,7 @@
   // A shop counter is noisy: let the browser clean the voice wherever we open the
   // mic ourselves (here and in ear-vosk.js). Chrome's own recogniser (startListening)
   // opens the mic itself, so none of this, nor the far-voice check, reaches it.
-  // Noise suppression off: it smeared words for the recognisers. Echo cancelling stays, so Munshi never hears its own reply.
-  const CLEAN_AUDIO = { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 };
+  const CLEAN_AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 
   function micIsLive() {
     return Boolean(mic.stream) && mic.stream.getAudioTracks().some((track) => track.readyState === 'live');
@@ -1663,7 +1668,7 @@
     showVoiceSupportNotice();
   }
 
-  el.mic.addEventListener('click', () => { sayAgainLeft = 1; useMic(); });
+  el.mic.addEventListener('click', () => { sayAgainLeft = 1; sorryLeft = 2; useMic(); });
   el.mic.addEventListener('pointerdown', getReady);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && !state.recorder) releaseMic();
