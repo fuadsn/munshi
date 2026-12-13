@@ -2012,10 +2012,8 @@
         status.textContent = t(labels[phase]);
         if (err && phase !== 'failed') showNotice(t(err.name === 'NotAllowedError' ? 'micBlocked' : 'micMissing'));
       },
-      onWake: ({ level } = {}) => {
-        if (voiceBand(level) === 'far') { ignoreFarVoice(); return; }
-        if (micAvailable()) useMic();
-      },
+      // No loudness filter on the wake word: it only opens the mic, it writes nothing.
+      onWake: () => { if (micAvailable()) useMic(); },
       onPartial: (text) => { if (!state.busy) showExchange(text, '', true); },
       // The shortest start of the words that already makes the whole entry they
       // make, so the neighbours' talk run on after it is left out. null: not yet.

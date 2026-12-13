@@ -127,8 +127,9 @@
    * sentence (each through onFinal) until stop().
    * onPartial(text, { level }), onFinal(text, { level, confidence }): level is
    * the sentence's speech level (see level()), confidence see confidence().
+   * `raw: true` turns the browser's noise / echo / gain filters off (the wake word).
    */
-  async function start({ names = [], grammar = false, continuous = false, onPartial, onFinal, onError } = {}) {
+  async function start({ names = [], grammar = false, continuous = false, raw = false, onPartial, onFinal, onError } = {}) {
     stop();
     const s = { done: false, recognizer: null, stream: null, context: null, processor: null, stopAt: 0, levels: [], fed: 0 };
     session = s;
@@ -166,7 +167,7 @@
       });
       if (s.done) return;
       s.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+        audio: { echoCancellation: !raw, noiseSuppression: !raw, autoGainControl: !raw, channelCount: 1 },
       });
       if (s.done) { stopAudio(s); return; }
       const Ctx = window.AudioContext || window.webkitAudioContext;

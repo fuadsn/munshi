@@ -97,6 +97,7 @@
       s.started = true;
       await ear().start({
         continuous: true,
+        raw: true, // no filters while waiting for "Munshi": they can swallow a quick wake word
         onPartial: (text, info) => hear(text, info, false),
         onFinal: (text, info) => hear(text, info, true),
         onError: fail,
