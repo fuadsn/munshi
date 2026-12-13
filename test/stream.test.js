@@ -70,13 +70,15 @@ test('one spare rotates, respects language and keyterms, and never requests the 
   h.tick(59000); // upstream can close an idle connection at 60 s
   assert.equal(h.sockets.length, 2);
   assert.equal(h.sockets[0].readyState, 3);
+  // Sarvam detects the language spoken, so switching the tab keeps the same warm socket.
+  assert.equal(h.sockets[1].query.get('language_code'), 'auto');
   h.ear.warm({ ...options, lang: 'en' });
-  assert.equal(h.sockets[1].readyState, 3);
-  assert.equal(h.sockets[2].query.get('language_code'), 'en-IN');
+  assert.equal(h.sockets.length, 2);
+  assert.notEqual(h.sockets[1].readyState, 3);
   h.ear.warm(null);
   h.tick(90000);
-  assert.equal(h.sockets.length, 3);
-  assert.equal(h.sockets[2].readyState, 3);
+  assert.equal(h.sockets.length, 2);
+  assert.equal(h.sockets[1].readyState, 3);
   assert.equal(h.live(), false);
 });
 

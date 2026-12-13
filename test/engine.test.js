@@ -553,7 +553,7 @@ test('with a speech key, recorded audio is transcribed and written to the ledger
     assert.equal(sent.hasFile, true);
     assert.equal(sent.model, 'saaras:v4');
     assert.equal(sent.mode, 'transcribe');
-    assert.equal(sent.language, 'hi-IN');
+    assert.equal(sent.language, 'unknown'); // Sarvam detects the language spoken
     assert.deepEqual(JSON.parse(sent.keyterms).sort(), ['Imran', 'Ramesh', 'Sunita']);
   } finally {
     await new Promise((resolve) => server.close(resolve));
