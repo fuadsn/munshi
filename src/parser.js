@@ -552,9 +552,9 @@ function parseTokens(tokens, opts, endsAsQuestion) {
   // is done: "vasool karne hain" is still owed, which stays credit.
   const VASOOL = ['vasool', 'wasool', 'vasul', 'वसूल', 'collected', 'recovered'];
   const DONE = ['kiya', 'kiye', 'liya', 'liye', 'lie', 'hua', 'hue', 'gaya', 'gaye', 'किया', 'किए', 'किये', 'लिया', 'लिए', 'हुआ', 'हुए', 'गया', 'गए', 'collected', 'recovered'];
-  const LATER = ['jayega', 'jaayega', 'jayegi', 'jaenge', 'jayenge', 'hoga', 'honge', 'karna', 'karne', 'karenge', 'karunga', 'lena', 'lene', 'lenge', 'kal', 'जाएगा', 'जायेगा', 'होगा', 'होंगे', 'करना', 'करने', 'करेंगे', 'करूंगा', 'लेना', 'लेने', 'लेंगे', 'कल', 'will'];
+  const LATER = ['jayega', 'jaayega', 'jayegi', 'jaenge', 'jayenge', 'hoga', 'honge', 'karna', 'karne', 'karenge', 'karunga', 'lena', 'lene', 'lenge', 'jana', 'jaana', 'jani', 'जाएगा', 'जायेगा', 'होगा', 'होंगे', 'करना', 'करने', 'करेंगे', 'करूंगा', 'लेना', 'लेने', 'लेंगे', 'जाना', 'जानी', 'will'];
   const vasool = tokens.some((t) => VASOOL.includes(t));
-  if (vasool && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) && role !== 'recipient') {
+  if (vasool && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || (!intent && name)) && role !== 'recipient') {
     // Done: money came in. Still to come ("vasool karna hai", "kal vasool ho jayega"): ask.
     intent = tokens.some((t) => DONE.includes(t)) && !tokens.some((t) => LATER.includes(t)) ? INTENTS.PAYMENT : null;
   }
@@ -588,9 +588,10 @@ function parseTokens(tokens, opts, endsAsQuestion) {
 
   // "...100 chukaye to ab kitna baaki hai", "what does Ramesh still owe after paying 50":
   // a how-much with a still-owed word is a question, with or without the "?".
-  const asksBalance = tokens.some((t) => ['kitna', 'kitne', 'kitni', 'कितना', 'कितने', 'कितनी', 'how', 'what'].includes(t)) &&
-    tokens.some((t) => ['baaki', 'baki', 'बाकी', 'बाक़ी', 'owe', 'owes', 'bacha', 'bache', 'बचा', 'बचे', 'left', 'balance',
-      'bakaya', 'bakaaya', 'बकाया', 'due', 'reh', 'rah', 'रह', 'remaining', 'pending'].includes(t));
+  // Any "how much" is a question: "...ab kitna dena hai", "how much more does he have to pay".
+  const asksBalance = tokens.some((t) => ['kitna', 'kitne', 'kitni', 'कितना', 'कितने', 'कितनी'].includes(t)) ||
+    tokens.some((t, i) => t === 'how' && ['much', 'many'].includes(tokens[i + 1])) ||
+    (tokens.includes('what') && tokens.some((t) => ['owe', 'owes', 'due', 'left', 'balance', 'outstanding', 'remaining', 'pending'].includes(t)));
   // A question gets an answer (the balance or the total), never an entry or an undo.
   if ((isQuestion || asksBalance) && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT || intent === INTENTS.UNDO)) {
     intent = name ? INTENTS.BALANCE : INTENTS.TOTAL;
