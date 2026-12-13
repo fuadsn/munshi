@@ -673,6 +673,8 @@ function parseTokens(tokens, opts, endsAsQuestion) {
     conflicts,
     why,
     ...(owesStatement && (intent === INTENTS.CREDIT || intent === INTENTS.PAYMENT) ? { uncertain: true } : {}),
+    // Clearing a whole balance with no amount said ("Imran cleared", "udhaar chukta") always reads back first.
+    ...(intent === INTENTS.PAYMENT && full && !amount ? { uncertain: true } : {}),
   };
 }
 
