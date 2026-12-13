@@ -104,6 +104,16 @@ class Ledger {
     this.nextId = this.entries.reduce((max, e) => Math.max(max, e.id), 0) + 1;
     this.demo = Boolean(data.demo);
     this.memory = cleanMemory(data.memory);
+    // An account whose shown name no longer finds it (one version wrote चाँद as "Chad")
+    // moves to its name's key, entries and learned names with it, so money never goes astray.
+    for (const c of [...this.customers.values()]) {
+      const k = Ledger.keyFor(c.name);
+      if (!k || k === c.key || this.customers.has(k)) continue;
+      this.customers.delete(c.key);
+      this.customers.set(k, { ...c, key: k });
+      for (const e of this.entries) if (e.key === c.key) e.key = k;
+      for (const a of Object.keys(this.memory.aliases)) if (this.memory.aliases[a] === c.key) this.memory.aliases[a] = k;
+    }
     return true;
   }
 
@@ -235,12 +245,13 @@ class Ledger {
     // and different people ("Kiran", "Imran") start being confused.
     const allowed = target.length >= 8 ? 2 : 1;
     let best = null;
-    // Also loosely, so "Faizan" in the book is found from "ഫൈസാൻ" (fesan) and "Gauri" from "Gowri".
+    // Or the same name spelt another way ("Gowri" for Gauri, "Faijan" for Faizan): only an
+    // exact match here, one letter off this way is another person (Saira / Meera, Aamir / Amit).
     const loose = (s) => latinName(s).replace(/ai/g, 'e').replace(/au|ou|ow/g, 'o').replace(/z/g, 'j')
       .replace(/w/g, 'v').replace(/ph/g, 'f').replace(/(.)\1+/g, '$1');
     const near = loose(name);
     for (const c of this.customers.values()) {
-      const d = Math.min(levenshtein(target, latinName(c.name)), levenshtein(near, loose(c.name)));
+      const d = near && near === loose(c.name) ? 0 : levenshtein(target, latinName(c.name));
       if (d <= allowed && (!best || d < best.d)) best = { d, name: c.name };
     }
     return best ? best.name : null;
@@ -275,10 +286,11 @@ class Ledger {
     return typeof amount === 'number' && Number.isFinite(amount) && amount > 0 && amount <= MAX_AMOUNT_RUPEES;
   }
 
-  addEntry({ name, type, amount, heard = '', lang = 'hi', at = null }, persist = true) {
+  addEntry({ name, key: account = null, type, amount, heard = '', lang = 'hi', at = null }, persist = true) {
     if (!ENTRY_TYPES.has(type)) throw new Error(`unknown entry type: ${type}`);
     if (!Ledger.validAmount(amount)) throw new Error(`invalid amount: ${amount}`);
-    const key = Ledger.keyFor(name);
+    // The account already found (by key) gets the entry: never a second lookup by its shown name.
+    const key = account && this.customers.has(account) ? account : Ledger.keyFor(name);
     if (!key) throw new Error('a customer name is required');
 
     let customer = this.customers.get(key);

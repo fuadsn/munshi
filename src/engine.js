@@ -666,7 +666,7 @@ function handleUtterance(input, ledger) {
       });
     }
 
-    const result = ledger.addEntry({ name: who, type, amount, heard, lang });
+    const result = ledger.addEntry({ name: who, key: account ? account.key : null, type, amount, heard, lang });
     if (frame.correction) ledger.remember('corrections', { heard, name: who, from: frame.correction.from, to: amount });
     if (result.isNew) noteName('→ new account');
     return done(type, type, { name: result.customer.name, amount, balance: result.balance, isNew: result.isNew }, {

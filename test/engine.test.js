@@ -763,3 +763,16 @@ test('a new name heard in Hindi or Malayalam letters is written in English lette
   assert.equal(ledger.balanceOf('कविता'), 60);
   assert.deepEqual(ledger.snapshot().customers.map((c) => c.name), ['Kavita']);
 });
+
+test('an entry goes to the account that was found, even if two accounts show the same name', () => {
+  const ledger = new Ledger();
+  ledger.addEntry({ name: 'Chad', type: 'credit', amount: 100 });
+  ledger.addEntry({ name: 'चाँद', type: 'credit', amount: 50 });
+  const data = ledger.toData();
+  const chand = Ledger.keyFor('चाँद');
+  data.customers = data.customers.map((c) => (c.key === chand ? { ...c, name: 'Chad' } : c)); // an old version's spelling
+  const book = Ledger.fromData(data);
+  assert.equal(handleUtterance({ text: 'चाँद ने 20 रुपये दिए', lang: 'hi' }, book).action, 'payment');
+  assert.equal(book.balancePaise(chand), 3000);
+  assert.equal(book.balancePaise(Ledger.keyFor('Chad')), 10000);
+});
